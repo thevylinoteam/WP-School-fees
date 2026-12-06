@@ -181,6 +181,7 @@ class WPSF_Activator {
 			amount decimal(12,2) NOT NULL DEFAULT 0.00,
 			method varchar(30) NOT NULL DEFAULT 'cash',
 			transaction_reference varchar(120) NOT NULL DEFAULT '',
+			idempotency_key varchar(64) DEFAULT NULL,
 			notes text DEFAULT NULL,
 			received_by bigint(20) unsigned NOT NULL DEFAULT 0,
 			status varchar(20) NOT NULL DEFAULT 'completed',
@@ -189,7 +190,8 @@ class WPSF_Activator {
 			UNIQUE KEY receipt_number (receipt_number),
 			KEY student_id (student_id),
 			KEY payment_date (payment_date),
-			KEY method (method)
+			KEY method (method),
+			UNIQUE KEY idempotency_key (idempotency_key)
 		) ENGINE=InnoDB {$collate};";
 
 		$queries[] = "CREATE TABLE {$allocations} (
