@@ -33,6 +33,8 @@ class WPSF_Activator {
 
 		$collate       = $wpdb->get_charset_collate();
 		$students      = WPSF_Database::table( 'students' );
+		$academic_sessions = WPSF_Database::table( 'academic_sessions' );
+		$classes = WPSF_Database::table( 'classes' );
 		$fee_heads     = WPSF_Database::table( 'fee_heads' );
 		$fee_structures = WPSF_Database::table( 'fee_structures' );
 		$invoices      = WPSF_Database::table( 'invoices' );
@@ -43,10 +45,41 @@ class WPSF_Activator {
 
 		$queries = array();
 
+		$queries[] = "CREATE TABLE {$academic_sessions} (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			academic_year varchar(20) NOT NULL,
+			start_date date NOT NULL,
+			end_date date NOT NULL,
+			status varchar(20) NOT NULL DEFAULT 'active',
+			is_current tinyint(1) NOT NULL DEFAULT 0,
+			created_at datetime NOT NULL,
+			updated_at datetime NOT NULL,
+			PRIMARY KEY  (id),
+			UNIQUE KEY academic_year (academic_year),
+			KEY status (status),
+			KEY is_current (is_current)
+		) ENGINE=InnoDB {$collate};";
+
+		$queries[] = "CREATE TABLE {$classes} (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			class_name varchar(100) NOT NULL,
+			section varchar(50) NOT NULL DEFAULT '',
+			academic_year varchar(20) NOT NULL,
+			capacity int(10) unsigned NOT NULL DEFAULT 0,
+			status varchar(20) NOT NULL DEFAULT 'active',
+			created_at datetime NOT NULL,
+			updated_at datetime NOT NULL,
+			PRIMARY KEY  (id),
+			UNIQUE KEY class_section_year (class_name,section,academic_year),
+			KEY academic_year (academic_year),
+			KEY status (status)
+		) ENGINE=InnoDB {$collate};";
+
 		$queries[] = "CREATE TABLE {$students} (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
 			registration_number varchar(50) NOT NULL,
 			admission_number varchar(50) DEFAULT NULL,
+			class_id bigint(20) unsigned DEFAULT NULL,
 			first_name varchar(100) NOT NULL,
 			middle_name varchar(100) NOT NULL DEFAULT '',
 			last_name varchar(100) NOT NULL DEFAULT '',
@@ -66,6 +99,7 @@ class WPSF_Activator {
 			UNIQUE KEY registration_number (registration_number),
 			UNIQUE KEY admission_number (admission_number),
 			KEY class_year (class_name,academic_year),
+			KEY class_id (class_id),
 			KEY guardian_phone (guardian_phone),
 			KEY status (status)
 		) ENGINE=InnoDB {$collate};";
