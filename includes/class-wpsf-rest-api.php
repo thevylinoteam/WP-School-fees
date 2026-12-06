@@ -686,16 +686,19 @@ class WPSF_REST_API {
 				'description' => $description,
 				'amount'      => $item_amount,
 			);
-			$subtotal += (float) $item_amount;
+			$subtotal += $this->minor_units( $item_amount );
 		}
 
 		$discount = $this->money( null === $request->get_param( 'discount_amount' ) ? 0 : $request->get_param( 'discount_amount' ) );
 		$late_fee = $this->money( null === $request->get_param( 'late_fee_amount' ) ? 0 : $request->get_param( 'late_fee_amount' ) );
-		if ( null === $discount || null === $late_fee || (float) $discount > ( $subtotal + (float) $late_fee ) ) {
+		if ( null === $discount || null === $late_fee || $this->minor_units( $discount ) > ( $subtotal + $this->minor_units( $late_fee ) ) ) {
 			return new WP_Error( 'wpsf_invalid_invoice_total', __( 'Discount and late fee values are invalid.', 'wp-school-fees' ), array( 'status' => 400 ) );
 		}
 
-		$total = round( $subtotal - (float) $discount + (float) $late_fee, 2 );
+		$total = $subtotal - $this->minor_units( $discount ) + $this->minor_units( $late_fee );
+		if ( $subtotal > 999999999999 || $total > 999999999999 ) {
+			return new WP_Error( 'wpsf_amount_limit', __( 'Invoice exceeds the supported amount.', 'wp-school-fees' ), array( 'status' => 400 ) );
+		}
 		$issue_date = sanitize_text_field( (string) $request->get_param( 'issue_date' ) );
 		$due_date   = sanitize_text_field( (string) $request->get_param( 'due_date' ) );
 		$issue_date = '' === $issue_date ? current_time( 'Y-m-d' ) : $issue_date;
@@ -705,7 +708,9 @@ class WPSF_REST_API {
 
 		$invoice_number = $this->unique_number( 'INV' );
 		$now = current_time( 'mysql' );
-		$wpdb->query( 'START TRANSACTION' );
+		if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
+			return new WP_Error( 'wpsf_transaction_failed', __( 'Unable to start database transaction.', 'wp-school-fees' ), array( 'status' => 500 ) );
+		}
 
 		$inserted = $wpdb->insert(
 			WPSF_Database::table( 'invoices' ),
@@ -715,12 +720,12 @@ class WPSF_REST_API {
 				'academic_year'  => sanitize_text_field( (string) $request->get_param( 'academic_year' ) ) ?: $student['academic_year'],
 				'issue_date'     => $issue_date,
 				'due_date'       => '' === $due_date ? null : $due_date,
-				'subtotal'       => number_format( $subtotal, 2, '.', '' ),
+				'subtotal'       => $this->decimal_amount( $subtotal ),
 				'discount_amount' => $discount,
 				'late_fee_amount' => $late_fee,
-				'total_amount'   => number_format( $total, 2, '.', '' ),
+				'total_amount'   => $this->decimal_amount( $total ),
 				'paid_amount'    => '0.00',
-				'status'         => 'pending',
+				'status'         => 0 === $total ? 'paid' : 'pending',
 				'notes'          => sanitize_textarea_field( (string) $request->get_param( 'notes' ) ),
 				'created_by'     => get_current_user_id(),
 				'created_at'     => $now,
@@ -751,8 +756,11 @@ class WPSF_REST_API {
 			}
 		}
 
-		$wpdb->query( 'COMMIT' );
-		WPSF_Database::audit( 'invoice_created', 'invoice', $invoice_id, array( 'student_id' => $student_id, 'total_amount' => $total ) );
+		if ( false === $wpdb->query( 'COMMIT' ) ) {
+			$wpdb->query( 'ROLLBACK' );
+			return new WP_Error( 'wpsf_commit_failed', __( 'Transaction outcome could not be confirmed. Check records before retrying.', 'wp-school-fees' ), array( 'status' => 500 ) );
+		}
+		WPSF_Database::audit( 'invoice_created', 'invoice', $invoice_id, array( 'student_id' => $student_id, 'total_amount' => $this->decimal_amount( $total ) ) );
 		return new WP_REST_Response( array( 'data' => $this->invoice_by_id( $invoice_id ) ), 201 );
 	}
 
@@ -857,17 +865,17 @@ class WPSF_REST_API {
 				return new WP_Error( 'wpsf_duplicate_allocation', __( 'Use one allocation per invoice.', 'wp-school-fees' ), array( 'status' => 400 ) );
 			}
 			$clean_allocations[ $invoice_id ] = $allocation_amount;
-			$allocated_total += (float) $allocation_amount;
+			$allocated_total += $this->minor_units( $allocation_amount );
 		}
 
-		if ( abs( $allocated_total - (float) $amount ) > 0.009 ) {
+		if ( $allocated_total !== $this->minor_units( $amount ) ) {
 			return new WP_Error( 'wpsf_allocation_total_mismatch', __( 'The allocation total must equal the payment amount.', 'wp-school-fees' ), array( 'status' => 400 ) );
 		}
 
 		$method = sanitize_key( (string) $request->get_param( 'method' ) );
 		$methods = array( 'cash', 'bank_transfer', 'cheque', 'card', 'upi', 'online', 'other' );
 		if ( ! in_array( $method, $methods, true ) ) {
-			$method = 'cash';
+			return new WP_Error( 'wpsf_invalid_method', __( 'Select a valid payment method.', 'wp-school-fees' ), array( 'status' => 400 ) );
 		}
 		$payment_date = sanitize_text_field( (string) $request->get_param( 'payment_date' ) );
 		$payment_date = '' === $payment_date ? current_time( 'Y-m-d' ) : $payment_date;
@@ -881,8 +889,26 @@ class WPSF_REST_API {
 		$now = current_time( 'mysql' );
 		$receipt_number = $this->unique_number( 'RCP' );
 
-		$wpdb->query( 'START TRANSACTION' );
+		if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
+			return new WP_Error( 'wpsf_transaction_failed', __( 'Unable to start database transaction.', 'wp-school-fees' ), array( 'status' => 500 ) );
+		}
 
+		$reference = sanitize_text_field( (string) $request->get_param( 'transaction_reference' ) );
+		if ( strlen( $reference ) > 120 || ( 'cash' !== $method && '' === $reference ) ) {
+			$wpdb->query( 'ROLLBACK' );
+			return new WP_Error( 'wpsf_invalid_reference', __( 'Non-cash payments require a transaction reference of at most 120 characters.', 'wp-school-fees' ), array( 'status' => 400 ) );
+		}
+		$student_table = WPSF_Database::table( 'students' );
+		$locked_student = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$student_table} WHERE id = %d AND status = 'active' FOR UPDATE", $student_id ) );
+		if ( ! $locked_student ) {
+			$wpdb->query( 'ROLLBACK' );
+			return new WP_Error( 'wpsf_student_not_active', __( 'Student is not active.', 'wp-school-fees' ), array( 'status' => 400 ) );
+		}
+		if ( '' !== $reference && $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$payment_table} WHERE student_id = %d AND method = %s AND transaction_reference = %s LIMIT 1", $student_id, $method, $reference ) ) ) {
+			$wpdb->query( 'ROLLBACK' );
+			return new WP_Error( 'wpsf_duplicate_payment', __( 'This payment reference has already been recorded for this student.', 'wp-school-fees' ), array( 'status' => 409 ) );
+		}
+		ksort( $clean_allocations, SORT_NUMERIC );
 		$locked_invoices = array();
 		foreach ( $clean_allocations as $invoice_id => $allocation_amount ) {
 			$invoice = $wpdb->get_row(
@@ -893,8 +919,8 @@ class WPSF_REST_API {
 				$wpdb->query( 'ROLLBACK' );
 				return new WP_Error( 'wpsf_invoice_unavailable', __( 'One of the invoices does not belong to this student or is unavailable.', 'wp-school-fees' ), array( 'status' => 400 ) );
 			}
-			$balance = round( (float) $invoice['total_amount'] - (float) $invoice['paid_amount'], 2 );
-			if ( (float) $allocation_amount > $balance + 0.009 ) {
+			$balance = $this->minor_units( $invoice['total_amount'] ) - $this->minor_units( $invoice['paid_amount'] );
+			if ( $this->minor_units( $allocation_amount ) > $balance ) {
 				$wpdb->query( 'ROLLBACK' );
 				return new WP_Error( 'wpsf_overpayment', __( 'An allocation exceeds the outstanding balance on an invoice.', 'wp-school-fees' ), array( 'status' => 400 ) );
 			}
@@ -909,7 +935,7 @@ class WPSF_REST_API {
 				'payment_date'          => $payment_date,
 				'amount'                => $amount,
 				'method'                => $method,
-				'transaction_reference' => sanitize_text_field( (string) $request->get_param( 'transaction_reference' ) ),
+				'transaction_reference' => $reference,
 				'notes'                 => sanitize_textarea_field( (string) $request->get_param( 'notes' ) ),
 				'received_by'           => get_current_user_id(),
 				'status'                => 'completed',
@@ -939,12 +965,12 @@ class WPSF_REST_API {
 			}
 
 			$invoice = $locked_invoices[ $invoice_id ];
-			$new_paid = round( (float) $invoice['paid_amount'] + (float) $allocation_amount, 2 );
-			$new_status = $new_paid + 0.009 >= (float) $invoice['total_amount'] ? 'paid' : 'partial';
+			$new_paid = $this->minor_units( $invoice['paid_amount'] ) + $this->minor_units( $allocation_amount );
+			$new_status = $new_paid === $this->minor_units( $invoice['total_amount'] ) ? 'paid' : 'partial';
 			$updated = $wpdb->update(
 				$invoice_table,
 				array(
-					'paid_amount' => number_format( $new_paid, 2, '.', '' ),
+					'paid_amount' => $this->decimal_amount( $new_paid ),
 					'status'      => $new_status,
 					'updated_at'  => $now,
 				),
@@ -958,7 +984,10 @@ class WPSF_REST_API {
 			}
 		}
 
-		$wpdb->query( 'COMMIT' );
+		if ( false === $wpdb->query( 'COMMIT' ) ) {
+			$wpdb->query( 'ROLLBACK' );
+			return new WP_Error( 'wpsf_commit_failed', __( 'Transaction outcome could not be confirmed. Check records before retrying.', 'wp-school-fees' ), array( 'status' => 500 ) );
+		}
 		WPSF_Database::audit( 'payment_recorded', 'payment', $payment_id, array( 'student_id' => $student_id, 'amount' => $amount ) );
 
 		$payment = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$payment_table} WHERE id = %d", $payment_id ), ARRAY_A );
@@ -989,14 +1018,23 @@ class WPSF_REST_API {
 	}
 
 	private function money( $value ) {
-		if ( ! is_numeric( $value ) ) {
+		if ( ! is_string( $value ) && ! is_int( $value ) && ! is_float( $value ) ) {
 			return null;
 		}
-		$amount = round( (float) $value, 2 );
-		if ( $amount < 0 || $amount > 9999999999 ) {
+		$value = (string) $value;
+		if ( ! preg_match( '/^\d{1,10}(?:\.\d{1,2})?$/D', $value ) ) {
 			return null;
 		}
-		return number_format( $amount, 2, '.', '' );
+		return $this->decimal_amount( $this->minor_units( $value ) );
+	}
+
+	private function minor_units( $value ) {
+		$parts = explode( '.', (string) $value, 2 );
+		return (int) $parts[0] * 100 + (int) str_pad( $parts[1] ?? '', 2, '0' );
+	}
+
+	private function decimal_amount( $units ) {
+		return sprintf( '%d.%02d', intdiv( $units, 100 ), $units % 100 );
 	}
 
 	private function valid_date_or_empty( $value ) {
