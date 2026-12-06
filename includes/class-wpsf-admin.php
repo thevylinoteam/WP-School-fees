@@ -453,7 +453,7 @@ class WPSF_Admin {
 			'classes' => array( 'wpsf_manage_academics', 'wpsf-academics', 'Add class / section', array(
 				'class_name' => array( 'Class name', 'text', true ), 'section' => array( 'Section (optional)', 'text', false ),
 				'academic_year' => array( 'Academic session', 'academic_session', true ),
-				'capacity' => array( 'Seat capacity (0 = unlimited)', 'money_optional', false ),
+				'capacity' => array( 'Seat capacity (0 = unlimited)', 'integer', false ),
 			) ),
 			'fee-structures' => array( 'wpsf_manage_fees', 'wpsf-fees', 'Add class fee structure', array(
 				'fee_head_id' => array( 'Fee head', 'fee_head', true ), 'class_name' => array( 'Class', 'text', true ),
@@ -543,7 +543,8 @@ class WPSF_Admin {
 			return;
 		}
 		$money = in_array( $type, array( 'money', 'money_optional' ), true );
-		printf( '<input class="regular-text" id="wpsf-%1$s" name="%1$s" type="%2$s" %3$s %4$s>', esc_attr( $name ), esc_attr( $money ? 'number' : $type ), $required ? 'required' : '', $money ? 'step="0.01" min="0" max="9999999999"' : 'maxlength="120"' );
+		$integer = 'integer' === $type;
+		printf( '<input class="regular-text" id="wpsf-%1$s" name="%1$s" type="%2$s" %3$s %4$s>', esc_attr( $name ), esc_attr( $money || $integer ? 'number' : $type ), $required ? 'required' : '', $money ? 'step="0.01" min="0" max="9999999999"' : ( $integer ? 'step="1" min="0" max="100000"' : 'maxlength="120"' ) );
 	}
 	private function render_structures() {
 		global $wpdb;
