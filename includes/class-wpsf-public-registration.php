@@ -37,6 +37,11 @@ class WPSF_Public_Registration {
 			$message = '<div class="wpsf-notice wpsf-notice-error" role="alert">' . esc_html__( 'We could not submit the registration. Please check the required fields and try again.', 'wp-school-fees' ) . '</div>';
 		}
 
+		global $wpdb;
+		$classes_table = WPSF_Database::table( 'classes' );
+		$sessions_table = WPSF_Database::table( 'academic_sessions' );
+		$students_table = WPSF_Database::table( 'students' );
+		$available_classes = $wpdb->get_results( "SELECT c.id, c.class_name, c.section, c.academic_year FROM {$classes_table} c INNER JOIN {$sessions_table} s ON s.academic_year = c.academic_year WHERE c.status = 'active' AND s.status = 'active' AND (c.capacity = 0 OR (SELECT COUNT(*) FROM {$students_table} st WHERE st.class_id = c.id AND st.status IN ('pending','active')) < c.capacity) ORDER BY c.academic_year DESC, c.class_name, c.section", ARRAY_A );
 		ob_start();
 		?>
 		<div class="wpsf-registration">
@@ -70,18 +75,30 @@ class WPSF_Public_Registration {
 						<option value="prefer_not_to_say"><?php esc_html_e( 'Prefer not to say', 'wp-school-fees' ); ?></option>
 					</select>
 				</p>
-				<p>
-					<label for="wpsf_class"><?php esc_html_e( 'Class applying for *', 'wp-school-fees' ); ?></label>
-					<input id="wpsf_class" name="class_name" type="text" maxlength="100" required>
-				</p>
-				<p>
-					<label for="wpsf_section"><?php esc_html_e( 'Preferred section', 'wp-school-fees' ); ?></label>
-					<input id="wpsf_section" name="section" type="text" maxlength="50">
-				</p>
-				<p>
-					<label for="wpsf_year"><?php esc_html_e( 'Academic year *', 'wp-school-fees' ); ?></label>
-					<input id="wpsf_year" name="academic_year" type="text" maxlength="20" placeholder="2026-27" required>
-				</p>
+				<?php if ( $available_classes ) : ?>
+					<p>
+						<label for="wpsf_class_id"><?php esc_html_e( 'Class / section applying for *', 'wp-school-fees' ); ?></label>
+						<select id="wpsf_class_id" name="class_id" required>
+							<option value=""><?php esc_html_e( 'Select a class', 'wp-school-fees' ); ?></option>
+							<?php foreach ( $available_classes as $class ) : ?>
+								<option value="<?php echo esc_attr( $class['id'] ); ?>"><?php echo esc_html( $class['class_name'] . ( $class['section'] ? ' - ' . $class['section'] : '' ) . ' (' . $class['academic_year'] . ')' ); ?></option>
+							<?php endforeach; ?>
+						</select>
+					</p>
+				<?php else : ?>
+					<p>
+						<label for="wpsf_class"><?php esc_html_e( 'Class applying for *', 'wp-school-fees' ); ?></label>
+						<input id="wpsf_class" name="class_name" type="text" maxlength="100" required>
+					</p>
+					<p>
+						<label for="wpsf_section"><?php esc_html_e( 'Preferred section', 'wp-school-fees' ); ?></label>
+						<input id="wpsf_section" name="section" type="text" maxlength="50">
+					</p>
+					<p>
+						<label for="wpsf_year"><?php esc_html_e( 'Academic year *', 'wp-school-fees' ); ?></label>
+						<input id="wpsf_year" name="academic_year" type="text" maxlength="20" placeholder="2026-27" required>
+					</p>
+				<?php endif; ?>
 				<p>
 					<label for="wpsf_guardian"><?php esc_html_e( 'Parent / guardian name *', 'wp-school-fees' ); ?></label>
 					<input id="wpsf_guardian" name="guardian_name" type="text" maxlength="150" required>
@@ -142,6 +159,7 @@ class WPSF_Public_Registration {
 			'last_name'      => isset( $_POST['last_name'] ) ? sanitize_text_field( wp_unslash( $_POST['last_name'] ) ) : '',
 			'date_of_birth'  => isset( $_POST['date_of_birth'] ) ? sanitize_text_field( wp_unslash( $_POST['date_of_birth'] ) ) : '',
 			'gender'         => isset( $_POST['gender'] ) ? sanitize_key( wp_unslash( $_POST['gender'] ) ) : '',
+			'class_id'       => isset( $_POST['class_id'] ) ? absint( $_POST['class_id'] ) : 0,
 			'class_name'     => isset( $_POST['class_name'] ) ? sanitize_text_field( wp_unslash( $_POST['class_name'] ) ) : '',
 			'section'        => isset( $_POST['section'] ) ? sanitize_text_field( wp_unslash( $_POST['section'] ) ) : '',
 			'academic_year'  => isset( $_POST['academic_year'] ) ? sanitize_text_field( wp_unslash( $_POST['academic_year'] ) ) : '',
@@ -150,6 +168,33 @@ class WPSF_Public_Registration {
 			'guardian_email' => isset( $_POST['guardian_email'] ) ? sanitize_email( wp_unslash( $_POST['guardian_email'] ) ) : '',
 			'address'        => isset( $_POST['address'] ) ? sanitize_textarea_field( wp_unslash( $_POST['address'] ) ) : '',
 		);
+
+		if ( $fields['class_id'] ) {
+			$classes_table = WPSF_Database::table( 'classes' );
+			$sessions_table = WPSF_Database::table( 'academic_sessions' );
+			$students_table = WPSF_Database::table( 'students' );
+			$class = $wpdb->get_row( $wpdb->prepare( "SELECT c.* FROM {$classes_table} c INNER JOIN {$sessions_table} s ON s.academic_year = c.academic_year WHERE c.id = %d AND c.status = 'active' AND s.status = 'active'", $fields['class_id'] ), ARRAY_A );
+			if ( ! $class ) {
+				wp_safe_redirect( add_query_arg( 'wpsf_registration', 'error', $target ) );
+				exit;
+			}
+			if ( (int) $class['capacity'] > 0 ) {
+				$count = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$students_table} WHERE class_id = %d AND status IN ('pending','active')", $fields['class_id'] ) );
+				if ( $count >= (int) $class['capacity'] ) {
+					wp_safe_redirect( add_query_arg( 'wpsf_registration', 'error', $target ) );
+					exit;
+				}
+			}
+			$fields['class_name'] = $class['class_name'];
+			$fields['section'] = $class['section'];
+			$fields['academic_year'] = $class['academic_year'];
+		} else {
+			$active_classes = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$classes_table} WHERE status = 'active'" );
+			if ( $active_classes > 0 ) {
+				wp_safe_redirect( add_query_arg( 'wpsf_registration', 'error', $target ) );
+				exit;
+			}
+		}
 
 		$required = array( 'first_name', 'class_name', 'academic_year', 'guardian_name', 'guardian_phone' );
 		foreach ( $required as $key ) {
@@ -186,6 +231,7 @@ class WPSF_Public_Registration {
 			array(
 				'registration_number' => $registration_number,
 				'admission_number'    => null,
+				'class_id'            => $fields['class_id'] ? $fields['class_id'] : null,
 				'first_name'          => $fields['first_name'],
 				'middle_name'         => $fields['middle_name'],
 				'last_name'           => $fields['last_name'],
