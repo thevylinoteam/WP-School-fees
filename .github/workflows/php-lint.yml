@@ -22,3 +22,40 @@ jobs:
         run: |
           set -eu
           find . -type f -name "*.php" -not -path "./vendor/*" -print0 | xargs -0 -n1 php -l
+
+  integration:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: wpsf_test_only
+          MYSQL_DATABASE: wpsf_test
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping -h localhost" --health-interval=10s --health-timeout=5s --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: mysqli
+          tools: wp-cli
+          coverage: none
+      - name: Install disposable WordPress
+        run: |
+          set -eu
+          WP_DIR="$RUNNER_TEMP/wpsf-wordpress"
+          mkdir -p "$WP_DIR"
+          wp core download --path="$WP_DIR" --version=6.9
+          wp config create --path="$WP_DIR" --dbname=wpsf_test --dbuser=root --dbpass=wpsf_test_only --dbhost=127.0.0.1:3306
+          wp core install --path="$WP_DIR" --url=http://localhost --title="School Fees Tests" --admin_user=wpadmin --admin_password="$(openssl rand -hex 24)" --admin_email=test@example.invalid --skip-email
+          mkdir -p "$WP_DIR/wp-content/plugins/wp-school-fees"
+          cp -R wp-school-fees.php includes uninstall.php "$WP_DIR/wp-content/plugins/wp-school-fees/"
+          wp plugin activate wp-school-fees --path="$WP_DIR"
+      - name: Test student and payment flows
+        env:
+          WPSF_DISPOSABLE_TEST_DB: "1"
+        run: wp eval-file tests/integration-smoke.php --path="$RUNNER_TEMP/wpsf-wordpress"
