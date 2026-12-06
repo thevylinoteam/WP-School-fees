@@ -46,7 +46,7 @@ class WPSF_Activator {
 		$queries[] = "CREATE TABLE {$students} (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
 			registration_number varchar(50) NOT NULL,
-			admission_number varchar(50) NOT NULL DEFAULT '',
+			admission_number varchar(50) DEFAULT NULL,
 			first_name varchar(100) NOT NULL,
 			middle_name varchar(100) NOT NULL DEFAULT '',
 			last_name varchar(100) NOT NULL DEFAULT '',
@@ -64,7 +64,7 @@ class WPSF_Activator {
 			updated_at datetime NOT NULL,
 			PRIMARY KEY  (id),
 			UNIQUE KEY registration_number (registration_number),
-			KEY admission_number (admission_number),
+			UNIQUE KEY admission_number (admission_number),
 			KEY class_year (class_name,academic_year),
 			KEY guardian_phone (guardian_phone),
 			KEY status (status)
