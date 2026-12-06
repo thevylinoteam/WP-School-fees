@@ -223,6 +223,11 @@ class WPSF_REST_API {
 	 * @param WP_REST_Request $request Request.
 	 * @return array
 	 */
+	private function prepare_query( $sql, $params ) {
+		global $wpdb;
+		return empty( $params ) ? $sql : $this->prepare_query( $sql, $params );
+	}
+
 	private function pagination( $request ) {
 		$page     = max( 1, absint( $request->get_param( 'page' ) ) );
 		$per_page = absint( $request->get_param( 'per_page' ) );
@@ -260,7 +265,7 @@ class WPSF_REST_API {
 		list( $page, $per_page, $offset ) = $this->pagination( $request );
 		$where_sql = implode( ' AND ', $where );
 		$count_sql = "SELECT COUNT(*) FROM {$table} WHERE {$where_sql}";
-		$total     = (int) $wpdb->get_var( $wpdb->prepare( $count_sql, $params ) );
+		$total     = (int) $wpdb->get_var( $this->prepare_query( $count_sql, $params ) );
 		$query     = "SELECT * FROM {$table} WHERE {$where_sql} ORDER BY id DESC LIMIT %d OFFSET %d";
 		$query_args = array_merge( $params, array( $per_page, $offset ) );
 		$items      = $wpdb->get_results( $wpdb->prepare( $query, $query_args ), ARRAY_A );
@@ -291,6 +296,9 @@ class WPSF_REST_API {
 		if ( ! $this->valid_date_or_empty( $data['date_of_birth'] ) ) {
 			return new WP_Error( 'wpsf_invalid_date', __( 'Date of birth must use YYYY-MM-DD format.', 'wp-school-fees' ), array( 'status' => 400 ) );
 		}
+		if ( ! empty( $data['admission_number'] ) && $this->admission_number_exists( $data['admission_number'] ) ) {
+			return new WP_Error( 'wpsf_duplicate_admission_number', __( 'That admission number is already assigned.', 'wp-school-fees' ), array( 'status' => 400 ) );
+		}
 
 		$now = current_time( 'mysql' );
 		$data['registration_number'] = $this->unique_number( 'REG' );
@@ -299,6 +307,9 @@ class WPSF_REST_API {
 		$data['updated_at']          = $now;
 		if ( '' === $data['date_of_birth'] ) {
 			$data['date_of_birth'] = null;
+		}
+		if ( '' === $data['admission_number'] ) {
+			$data['admission_number'] = null;
 		}
 
 		$inserted = $wpdb->insert( WPSF_Database::table( 'students' ), $data );
@@ -401,6 +412,15 @@ class WPSF_REST_API {
 		if ( isset( $data['date_of_birth'] ) && ! $this->valid_date_or_empty( $data['date_of_birth'] ) ) {
 			return new WP_Error( 'wpsf_invalid_date', __( 'Date of birth must use YYYY-MM-DD format.', 'wp-school-fees' ), array( 'status' => 400 ) );
 		}
+		if ( isset( $data['date_of_birth'] ) && '' === $data['date_of_birth'] ) {
+			$data['date_of_birth'] = null;
+		}
+		if ( isset( $data['admission_number'] ) && '' === $data['admission_number'] ) {
+			$data['admission_number'] = null;
+		}
+		if ( ! empty( $data['admission_number'] ) && $this->admission_number_exists( $data['admission_number'], $id ) ) {
+			return new WP_Error( 'wpsf_duplicate_admission_number', __( 'That admission number is already assigned.', 'wp-school-fees' ), array( 'status' => 400 ) );
+		}
 		if ( isset( $data['gender'] ) && ! in_array( $data['gender'], array( '', 'female', 'male', 'other', 'prefer_not_to_say' ), true ) ) {
 			return new WP_Error( 'wpsf_invalid_gender', __( 'The selected gender value is not supported.', 'wp-school-fees' ), array( 'status' => 400 ) );
 		}
@@ -439,6 +459,15 @@ class WPSF_REST_API {
 		);
 		WPSF_Database::audit( 'student_archived', 'student', $id );
 		return rest_ensure_response( array( 'success' => true, 'message' => __( 'Student archived. Financial records were retained.', 'wp-school-fees' ) ) );
+	}
+
+	private function admission_number_exists( $admission_number, $exclude_id = 0 ) {
+		global $wpdb;
+		$table = WPSF_Database::table( 'students' );
+		if ( $exclude_id ) {
+			return (bool) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE admission_number = %s AND id <> %d LIMIT 1", $admission_number, $exclude_id ) );
+		}
+		return (bool) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE admission_number = %s LIMIT 1", $admission_number ) );
 	}
 
 	private function student_by_id( $id ) {
@@ -611,7 +640,7 @@ class WPSF_REST_API {
 		list( $page, $per_page, $offset ) = $this->pagination( $request );
 		$where_sql = implode( ' AND ', $where );
 		$count_sql = "SELECT COUNT(*) FROM {$invoices} i WHERE {$where_sql}";
-		$total = (int) $wpdb->get_var( $wpdb->prepare( $count_sql, $params ) );
+		$total = (int) $wpdb->get_var( $this->prepare_query( $count_sql, $params ) );
 		$sql = "SELECT i.*, s.first_name, s.last_name, s.admission_number, s.registration_number FROM {$invoices} i LEFT JOIN {$students} s ON s.id = i.student_id WHERE {$where_sql} ORDER BY i.id DESC LIMIT %d OFFSET %d";
 		$items = $wpdb->get_results( $wpdb->prepare( $sql, array_merge( $params, array( $per_page, $offset ) ) ), ARRAY_A );
 		return $this->paginated_response( $items, $total, $page, $per_page );
@@ -786,7 +815,7 @@ class WPSF_REST_API {
 		list( $page, $per_page, $offset ) = $this->pagination( $request );
 		$where_sql = implode( ' AND ', $where );
 		$count_sql = "SELECT COUNT(*) FROM {$payments} p WHERE {$where_sql}";
-		$total = (int) $wpdb->get_var( $wpdb->prepare( $count_sql, $params ) );
+		$total = (int) $wpdb->get_var( $this->prepare_query( $count_sql, $params ) );
 		$sql = "SELECT p.*, s.first_name, s.last_name, s.admission_number, s.registration_number FROM {$payments} p LEFT JOIN {$students} s ON s.id = p.student_id WHERE {$where_sql} ORDER BY p.id DESC LIMIT %d OFFSET %d";
 		$items = $wpdb->get_results( $wpdb->prepare( $sql, array_merge( $params, array( $per_page, $offset ) ) ), ARRAY_A );
 		return $this->paginated_response( $items, $total, $page, $per_page );
