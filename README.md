@@ -2,13 +2,18 @@
 
 WordPress plugin foundation for student registration, fee structures, invoices, payment allocation and reporting.
 
-**Status:** development release 0.1.0. Not yet a complete school ERP or production-ready payment gateway integration.
+**Status:** development release 0.2.0. The student, academic setup and fee-ledger foundations are under active development; this is not yet a complete school ERP or production-ready payment gateway integration.
 
 ## Included in this release
 
-- Dedicated tables for students, fee heads, fee structures, invoices, invoice items, payments, allocations and audit events.
+- Dedicated tables for academic sessions, classes/sections, students, fee heads, fee structures, invoices, invoice items, payments, allocations and audit events.
+- Academic session management with a single current session, date validation and close/archive controls.
+- Class and section management by academic year, optional seat capacity, and safe archive safeguards.
+- Student-to-class assignment; the public registration form offers available active classes and prevents over-capacity submissions.
+- Deterministic payment idempotency to prevent an identical payment retry from creating a second receipt.
 - Public registration form via [wpsf_student_registration]. Public submissions are saved as pending for school review.
-- WordPress admin dashboard with student, fee-head, invoice and payment views.
+- WordPress admin dashboard with academic setup, student, fee-head, invoice and payment views.
+- Admin entry forms for students, academic sessions, classes, invoices and payments.
 - Admin fee-head creation.
 - Authenticated REST API for reading and writing student, fee, invoice and payment records.
 - School Fees Manager role and endpoint-specific capabilities.
@@ -22,7 +27,7 @@ WordPress plugin foundation for student registration, fee structures, invoices, 
 - HTTPS is required for remote integrations.
 - Back up the school database before installing on a live site.
 
-Upload the plugin ZIP through **WordPress → Plugins → Add New → Upload Plugin**, activate it, then open **School Fees** in wp-admin. Add fee heads under **Fee Setup**. Place the shortcode [wpsf_student_registration] on the school's admission page. Public submissions appear as pending registrations.
+Upload the plugin ZIP through **WordPress → Plugins → Add New → Upload Plugin**, activate it, then open **School Fees** in wp-admin. First create an academic session and classes/sections under **Academic Setup**, then configure fee heads under **Fee Setup**. Place the shortcode `[wpsf_student_registration]` on the school's admission page. When active classes are configured, the public form offers available seats and uses the class master; otherwise it retains the manual class/year fallback. Public submissions appear as pending registrations.
 
 ## REST API: read and write
 
@@ -53,6 +58,10 @@ curl --user "$WPSF_USER:$WPSF_APP_PASSWORD" -H "Content-Type: application/json" 
 | GET | /students/{id} | wpsf_view_students | Read student |
 | PATCH/PUT | /students/{id} | wpsf_manage_students | Update student |
 | DELETE | /students/{id} | wpsf_manage_students | Archive student; no hard delete |
+| GET/POST | /academic-sessions | wpsf_view_academics / wpsf_manage_academics | Read/create academic sessions |
+| GET/PATCH/PUT/DELETE | /academic-sessions/{id} | wpsf_view_academics / wpsf_manage_academics | Read, update or close a session |
+| GET/POST | /classes | wpsf_view_academics / wpsf_manage_academics | Read/create classes and sections |
+| GET/PATCH/PUT/DELETE | /classes/{id} | wpsf_view_academics / wpsf_manage_academics | Read, update or archive a class |
 | GET/POST | /fee-heads | wpsf_view_fees / wpsf_manage_fees | Read/create fee heads |
 | GET/POST | /fee-structures | wpsf_view_fees / wpsf_manage_fees | Read/create class-year fee structures |
 | GET/POST | /invoices | wpsf_view_invoices / wpsf_manage_invoices | Read/create invoices |
@@ -99,7 +108,7 @@ POST /payments
 }
 ~~~
 
-Payment allocation total must equal the payment amount. The API locks invoice rows while posting and rejects allocations above an invoice's outstanding balance. Payment, allocations and invoice balance updates commit or roll back together.
+Payment allocation total must equal the payment amount. The API locks invoice rows while posting and rejects allocations above an invoice's outstanding balance. Payment, allocations and invoice balance updates commit or roll back together. An optional `idempotency_key` (8–64 safe characters) can be supplied by an integration; if omitted, the plugin derives a stable fingerprint from the student, date, amount, method and invoice allocations so identical retries are rejected. For two genuinely separate same-day cash payments with identical amounts and allocations, supply distinct idempotency keys or a unique cash reference.
 
 ## Security and limitations
 
@@ -114,14 +123,14 @@ Payment allocation total must equal the payment amount. The API locks invoice ro
 
 1. Admin workflows to approve registrations, assign admission numbers, manage fee structures and generate invoices without API calls.
 2. Receipt print/PDF, school details, configurable currency and receipt numbering.
-3. Class/section and academic-year masters, bulk import/export and detailed reports.
+3. Bulk student import/export, class promotion workflows and detailed reports.
 4. Parent/student portal restricted to each family's own records.
 5. Optional gateway-hosted checkout and verified webhooks.
-6. Automated functional, permission, security and concurrency tests.
+6. Expanded automated functional, permission, security and concurrency tests.
 7. Staging installation, schema migration, backup/restore and school acceptance tests.
 
 Do not use this development foundation for production fee collection until the remaining workflows and the school's real data processes have been validated.
 
-Development branch: feature/school-fees-plugin-foundation. GitHub Actions runs PHP syntax lint on pushes and pull requests.
+Development branch: feature/school-fees-plugin-foundation. GitHub Actions runs PHP syntax lint and a disposable WordPress/MySQL integration suite on pushes and pull requests.
 
 Licensed under GPL-3.0-or-later. See LICENSE.
