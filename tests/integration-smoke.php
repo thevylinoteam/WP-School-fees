@@ -40,6 +40,12 @@ wpsf_expect( ! is_wp_error( $manager ), 'Manager created' );
 wp_set_current_user( $manager );
 wpsf_expect( current_user_can( 'wpsf_manage_students' ) && ! current_user_can( 'manage_options' ), 'Manager has limited capabilities' );
 wpsf_expect( shortcode_exists( 'wpsf_student_registration' ), 'Registration shortcode is available' );
+$student = array( 'first_name' => 'Fictional', 'last_name' => 'Student', 'class_name' => 'Grade 5', 'academic_year' => '2026-27', 'guardian_name' => 'Test Guardian', 'guardian_phone' => '0000000000', 'guardian_email' => 'guardian@example.invalid', 'admission_number' => 'TEST-001' );
+wpsf_request( 'POST', 'students', array_merge( $student, array( 'date_of_birth' => '2016-02-30' ) ), 400 );
+$id = (int) wpsf_request( 'POST', 'students', $student, 201 )['data']['id'];
+wpsf_request( 'POST', 'students', $student, 400 );
+wpsf_request( 'GET', 'students/' . $id );
+$second = (int) wpsf_request( 'POST', 'students', array_merge( $student, array( 'admission_number' => 'TEST-002' ) ), 201 )['data']['id'];
 $session = wpsf_request( 'POST', 'academic-sessions', array( 'academic_year' => '2026-27', 'start_date' => '2026-04-01', 'end_date' => '2027-03-31', 'is_current' => true ), 201 )['data'];
 $session_id = (int) $session['id'];
 wpsf_expect( 1 === (int) $session['is_current'] && 'active' === $session['status'], 'First academic session becomes current' );
@@ -50,12 +56,9 @@ $class = wpsf_request( 'POST', 'classes', array( 'class_name' => 'Grade 6', 'sec
 $class_id = (int) $class['id'];
 wpsf_request( 'POST', 'classes', array( 'class_name' => 'Grade 6', 'section' => 'A', 'academic_year' => '2026-27', 'capacity' => 1 ), 409 );
 wpsf_request( 'GET', 'classes' );
-$student = array( 'first_name' => 'Fictional', 'last_name' => 'Student', 'class_name' => 'Grade 5', 'academic_year' => '2026-27', 'guardian_name' => 'Test Guardian', 'guardian_phone' => '0000000000', 'guardian_email' => 'guardian@example.invalid', 'admission_number' => 'TEST-001' );
-wpsf_request( 'POST', 'students', array_merge( $student, array( 'date_of_birth' => '2016-02-30' ) ), 400 );
-$id = (int) wpsf_request( 'POST', 'students', $student, 201 )['data']['id'];
-wpsf_request( 'POST', 'students', $student, 400 );
-wpsf_request( 'GET', 'students/' . $id );
-$second = (int) wpsf_request( 'POST', 'students', array_merge( $student, array( 'admission_number' => 'TEST-002' ) ), 201 )['data']['id'];
+
+wpsf_request( 'POST', 'students', array( 'first_name' => 'No Class', 'class_name' => 'Manual', 'academic_year' => '2026-27', 'guardian_name' => 'Test Guardian', 'guardian_phone' => '0000000003', 'admission_number' => 'TEST-005' ), 400 );
+wpsf_request( 'POST', 'classes', array( 'class_name' => 'Grade 7', 'section' => 'A', 'academic_year' => '2026-27', 'capacity' => '1.5' ), 400 );
 $assigned = wpsf_request( 'POST', 'students', array( 'first_name' => 'Capacity', 'last_name' => 'Test', 'class_id' => $class_id, 'guardian_name' => 'Test Guardian', 'guardian_phone' => '0000000001', 'admission_number' => 'TEST-003' ), 201 )['data'];
 wpsf_expect( (int) $assigned['class_id'] === $class_id && 'Grade 6' === $assigned['class_name'] && 'A' === $assigned['section'], 'Class assignment fills class and section from master data' );
 wpsf_request( 'POST', 'students', array( 'first_name' => 'Capacity', 'last_name' => 'Overflow', 'class_id' => $class_id, 'guardian_name' => 'Test Guardian', 'guardian_phone' => '0000000002', 'admission_number' => 'TEST-004' ), 409 );
