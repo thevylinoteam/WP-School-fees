@@ -204,6 +204,20 @@ class WPSF_REST_API {
 		return ( ( (int) $matches[1] + 1 ) % 100 ) === (int) $matches[2];
 	}
 
+	private function capacity_value( $value ) {
+		if ( null === $value || '' === $value ) {
+			return 0;
+		}
+		if ( is_int( $value ) && $value >= 0 && $value <= 100000 ) {
+			return $value;
+		}
+		if ( is_string( $value ) && preg_match( '/^\d{1,6}$/D', $value ) ) {
+			$capacity = (int) $value;
+			return $capacity <= 100000 ? $capacity : null;
+		}
+		return null;
+	}
+
 	private function academic_session_by_id( $id ) {
 		global $wpdb;
 		$table = WPSF_Database::table( 'academic_sessions' );
@@ -235,6 +249,10 @@ class WPSF_REST_API {
 			return new WP_Error( 'wpsf_invalid_academic_session', __( 'Provide a valid academic year (for example 2026-27) and a valid start and end date.', 'wp-school-fees' ), array( 'status' => 400 ) );
 		}
 		$table = WPSF_Database::table( 'academic_sessions' );
+		$overlap = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE status = 'active' AND start_date <= %s AND end_date >= %s LIMIT 1", $end, $start ) );
+		if ( $overlap ) {
+			return new WP_Error( 'wpsf_session_date_overlap', __( 'Academic session dates overlap another active session.', 'wp-school-fees' ), array( 'status' => 409 ) );
+		}
 		if ( $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE academic_year = %s LIMIT 1", $year ) ) ) {
 			return new WP_Error( 'wpsf_duplicate_academic_session', __( 'That academic session already exists.', 'wp-school-fees' ), array( 'status' => 409 ) );
 		}
@@ -290,6 +308,18 @@ class WPSF_REST_API {
 			$is_current = false;
 		}
 		$table = WPSF_Database::table( 'academic_sessions' );
+		if ( $year !== $current['academic_year'] ) {
+			foreach ( array( 'classes', 'students', 'fee_structures', 'invoices' ) as $related_name ) {
+				$related_table = WPSF_Database::table( $related_name );
+				if ( $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$related_table} WHERE academic_year = %s LIMIT 1", $current['academic_year'] ) ) ) {
+					return new WP_Error( 'wpsf_session_in_use', __( 'Academic year cannot be renamed after classes, students or fee records have been linked to it.', 'wp-school-fees' ), array( 'status' => 409 ) );
+				}
+			}
+		}
+		$overlap = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE status = 'active' AND id <> %d AND start_date <= %s AND end_date >= %s LIMIT 1", $id, $end, $start ) );
+		if ( $overlap ) {
+			return new WP_Error( 'wpsf_session_date_overlap', __( 'Academic session dates overlap another active session.', 'wp-school-fees' ), array( 'status' => 409 ) );
+		}
 		if ( $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE academic_year = %s AND id <> %d LIMIT 1", $year, $id ) ) ) {
 			return new WP_Error( 'wpsf_duplicate_academic_session', __( 'That academic year is already in use.', 'wp-school-fees' ), array( 'status' => 409 ) );
 		}
@@ -352,17 +382,20 @@ class WPSF_REST_API {
 		$name = sanitize_text_field( (string) $request->get_param( 'class_name' ) );
 		$section = sanitize_text_field( (string) $request->get_param( 'section' ) );
 		$year = sanitize_text_field( (string) $request->get_param( 'academic_year' ) );
-		$capacity = $request->get_param( 'capacity' );
-		$capacity = '' === $capacity || null === $capacity ? 0 : absint( $capacity );
-		if ( '' === $name || strlen( $name ) > 100 || strlen( $section ) > 50 || ! $this->academic_year_valid( $year ) || $capacity > 100000 ) {
+		$capacity = $this->capacity_value( $request->get_param( 'capacity' ) );
+		if ( '' === $name || strlen( $name ) > 100 || strlen( $section ) > 50 || ! $this->academic_year_valid( $year ) || null === $capacity ) {
 			return new WP_Error( 'wpsf_invalid_class', __( 'Provide a valid class name, academic session and capacity.', 'wp-school-fees' ), array( 'status' => 400 ) );
 		}
 		$sessions = WPSF_Database::table( 'academic_sessions' );
 		if ( ! $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$sessions} WHERE academic_year = %s AND status = 'active'", $year ) ) ) {
 			return new WP_Error( 'wpsf_session_not_active', __( 'Select an active academic session before adding a class.', 'wp-school-fees' ), array( 'status' => 400 ) );
 		}
+		$class_table = WPSF_Database::table( 'classes' );
+		if ( $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$class_table} WHERE class_name = %s AND section = %s AND academic_year = %s LIMIT 1", $name, $section, $year ) ) ) {
+			return new WP_Error( 'wpsf_duplicate_class', __( 'Class and section already exist for this academic session.', 'wp-school-fees' ), array( 'status' => 409 ) );
+		}
 		$now = current_time( 'mysql' );
-		$inserted = $wpdb->insert( WPSF_Database::table( 'classes' ), array(
+		$inserted = $wpdb->insert( $class_table, array(
 			'class_name' => $name, 'section' => $section, 'academic_year' => $year, 'capacity' => $capacity,
 			'status' => 'active', 'created_at' => $now, 'updated_at' => $now,
 		) );
@@ -389,9 +422,9 @@ class WPSF_REST_API {
 		$name = $request->has_param( 'class_name' ) ? sanitize_text_field( (string) $request->get_param( 'class_name' ) ) : $current['class_name'];
 		$section = $request->has_param( 'section' ) ? sanitize_text_field( (string) $request->get_param( 'section' ) ) : $current['section'];
 		$year = $request->has_param( 'academic_year' ) ? sanitize_text_field( (string) $request->get_param( 'academic_year' ) ) : $current['academic_year'];
-		$capacity = $request->has_param( 'capacity' ) ? absint( $request->get_param( 'capacity' ) ) : (int) $current['capacity'];
+		$capacity = $request->has_param( 'capacity' ) ? $this->capacity_value( $request->get_param( 'capacity' ) ) : (int) $current['capacity'];
 		$status = $request->has_param( 'status' ) ? sanitize_key( (string) $request->get_param( 'status' ) ) : $current['status'];
-		if ( '' === $name || strlen( $name ) > 100 || strlen( $section ) > 50 || ! $this->academic_year_valid( $year ) || $capacity > 100000 || ! in_array( $status, array( 'active', 'archived' ), true ) ) {
+		if ( '' === $name || strlen( $name ) > 100 || strlen( $section ) > 50 || ! $this->academic_year_valid( $year ) || null === $capacity || ! in_array( $status, array( 'active', 'archived' ), true ) ) {
 			return new WP_Error( 'wpsf_invalid_class', __( 'Class details are invalid.', 'wp-school-fees' ), array( 'status' => 400 ) );
 		}
 		$students = WPSF_Database::table( 'students' );
@@ -572,6 +605,10 @@ class WPSF_REST_API {
 			if ( is_wp_error( $assignment ) ) { return $assignment; }
 			$data = array_merge( $data, $assignment );
 		} else {
+			$classes_table = WPSF_Database::table( 'classes' );
+			if ( $wpdb->get_var( "SELECT id FROM {$classes_table} LIMIT 1" ) ) {
+				return new WP_Error( 'wpsf_class_selection_required', __( 'Select a configured class and section for this student.', 'wp-school-fees' ), array( 'status' => 400 ) );
+			}
 			$data['class_id'] = null;
 		}
 		foreach ( array( 'first_name', 'class_name', 'academic_year', 'guardian_name', 'guardian_phone' ) as $required ) {
