@@ -42,7 +42,7 @@ class WPSF_Public_Registration {
 		$sessions_table = WPSF_Database::table( 'academic_sessions' );
 		$students_table = WPSF_Database::table( 'students' );
 		$available_classes = $wpdb->get_results( "SELECT c.id, c.class_name, c.section, c.academic_year FROM {$classes_table} c INNER JOIN {$sessions_table} s ON s.academic_year = c.academic_year WHERE c.status = 'active' AND s.status = 'active' AND (c.capacity = 0 OR (SELECT COUNT(*) FROM {$students_table} st WHERE st.class_id = c.id AND st.status IN ('pending','active')) < c.capacity) ORDER BY c.academic_year DESC, c.class_name, c.section", ARRAY_A );
-		$has_active_classes = (bool) $wpdb->get_var( "SELECT COUNT(*) FROM {$classes_table} c INNER JOIN {$sessions_table} s ON s.academic_year = c.academic_year WHERE c.status = 'active' AND s.status = 'active'" );
+		$has_configured_classes = (bool) $wpdb->get_var( "SELECT COUNT(*) FROM {$classes_table}" );
 		ob_start();
 		?>
 		<div class="wpsf-registration">
@@ -86,8 +86,8 @@ class WPSF_Public_Registration {
 							<?php endforeach; ?>
 						</select>
 					</p>
-				<?php elseif ( $has_active_classes ) : ?>
-					<p><?php esc_html_e( 'No seats are currently available for online registration. Please contact the school office.', 'wp-school-fees' ); ?></p>
+				<?php elseif ( $has_configured_classes ) : ?>
+					<p><?php esc_html_e( 'Online registration is currently unavailable because no active class has open seats. Please contact the school office.', 'wp-school-fees' ); ?></p>
 				<?php else : ?>
 					<p>
 						<label for="wpsf_class"><?php esc_html_e( 'Class applying for *', 'wp-school-fees' ); ?></label>
@@ -192,8 +192,8 @@ class WPSF_Public_Registration {
 			$fields['section'] = $class['section'];
 			$fields['academic_year'] = $class['academic_year'];
 		} else {
-			$active_classes = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$classes_table} c INNER JOIN {$sessions_table} s ON s.academic_year = c.academic_year WHERE c.status = 'active' AND s.status = 'active'" );
-			if ( $active_classes > 0 ) {
+			$configured_classes = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$classes_table}" );
+			if ( $configured_classes > 0 ) {
 				wp_safe_redirect( add_query_arg( 'wpsf_registration', 'error', $target ) );
 				exit;
 			}
