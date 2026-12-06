@@ -182,7 +182,7 @@ class WPSF_Public_Registration {
 			WPSF_Database::table( 'students' ),
 			array(
 				'registration_number' => $registration_number,
-				'admission_number'    => '',
+				'admission_number'    => null,
 				'first_name'          => $fields['first_name'],
 				'middle_name'         => $fields['middle_name'],
 				'last_name'           => $fields['last_name'],
