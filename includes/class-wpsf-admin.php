@@ -19,6 +19,7 @@ class WPSF_Admin {
 	public function init() {
 		add_action( 'admin_menu', array( $this, 'register_menus' ) );
 		add_action( 'admin_post_wpsf_add_fee_head', array( $this, 'handle_add_fee_head' ) );
+		add_action( 'admin_post_wpsf_update_student_status', array( $this, 'handle_update_student_status' ) );
 	}
 
 	/**
@@ -124,6 +125,7 @@ class WPSF_Admin {
 					<th><?php esc_html_e( 'Parent / guardian', 'wp-school-fees' ); ?></th>
 					<th><?php esc_html_e( 'Phone', 'wp-school-fees' ); ?></th>
 					<th><?php esc_html_e( 'Status', 'wp-school-fees' ); ?></th>
+					<th><?php esc_html_e( 'Action', 'wp-school-fees' ); ?></th>
 				</tr></thead>
 				<tbody>
 				<?php if ( $records ) : foreach ( $records as $record ) : ?>
@@ -135,6 +137,25 @@ class WPSF_Admin {
 						<td><?php echo esc_html( $record['guardian_name'] ); ?></td>
 						<td><?php echo esc_html( $record['guardian_phone'] ); ?></td>
 						<td><span class="dashicons dashicons-marker"></span><?php echo esc_html( ucfirst( $record['status'] ) ); ?></td>
+						<td>
+							<?php if ( 'pending' === $record['status'] || 'active' === $record['status'] ) : ?>
+								<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+									<input type="hidden" name="action" value="wpsf_update_student_status">
+									<input type="hidden" name="student_id" value="<?php echo esc_attr( $record['id'] ); ?>">
+									<?php wp_nonce_field( 'wpsf_update_student_' . $record['id'], 'wpsf_student_nonce' ); ?>
+									<?php if ( 'pending' === $record['status'] ) : ?>
+										<input type="hidden" name="student_status" value="active">
+										<input type="text" name="admission_number" maxlength="50" placeholder="<?php esc_attr_e( 'Admission no. (optional)', 'wp-school-fees' ); ?>" aria-label="<?php esc_attr_e( 'Admission number', 'wp-school-fees' ); ?>">
+										<button class="button button-primary" type="submit"><?php esc_html_e( 'Approve', 'wp-school-fees' ); ?></button>
+									<?php else : ?>
+										<input type="hidden" name="student_status" value="inactive">
+										<button class="button" type="submit"><?php esc_html_e( 'Archive', 'wp-school-fees' ); ?></button>
+									<?php endif; ?>
+								</form>
+							<?php else : ?>
+								&mdash;
+							<?php endif; ?>
+						</td>
 					</tr>
 				<?php endforeach; else : ?>
 					<tr><td colspan="7"><?php esc_html_e( 'No student registrations found yet.', 'wp-school-fees' ); ?></td></tr>
@@ -181,6 +202,64 @@ class WPSF_Admin {
 			<p><?php esc_html_e( 'Fee structures and invoice creation are available through the authenticated REST API in this initial development release.', 'wp-school-fees' ); ?></p>
 		</div>
 		<?php
+	}
+
+	/**
+	 * Approve a pending registration or archive an active student.
+	 *
+	 * @return void
+	 */
+	public function handle_update_student_status() {
+		if ( ! current_user_can( 'wpsf_manage_students' ) ) {
+			wp_die( esc_html__( 'You are not allowed to manage students.', 'wp-school-fees' ), 403 );
+		}
+
+		$student_id = isset( $_POST['student_id'] ) ? absint( $_POST['student_id'] ) : 0;
+		check_admin_referer( 'wpsf_update_student_' . $student_id, 'wpsf_student_nonce' );
+
+		$status = isset( $_POST['student_status'] ) ? sanitize_key( wp_unslash( $_POST['student_status'] ) ) : '';
+		if ( ! $student_id || ! in_array( $status, array( 'active', 'inactive' ), true ) ) {
+			wp_safe_redirect( admin_url( 'admin.php?page=wpsf-students&wpsf_student=invalid' ) );
+			exit;
+		}
+
+		global $wpdb;
+		$table = WPSF_Database::table( 'students' );
+		$student = $wpdb->get_row( $wpdb->prepare( "SELECT id, status FROM {$table} WHERE id = %d", $student_id ), ARRAY_A );
+		if ( ! $student ) {
+			wp_safe_redirect( admin_url( 'admin.php?page=wpsf-students&wpsf_student=missing' ) );
+			exit;
+		}
+
+		$update = array(
+			'status'     => $status,
+			'updated_at' => current_time( 'mysql' ),
+		);
+		$admission_number = isset( $_POST['admission_number'] ) ? sanitize_text_field( wp_unslash( $_POST['admission_number'] ) ) : '';
+		if ( 'active' === $status && '' !== $admission_number ) {
+			$duplicate = $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT id FROM {$table} WHERE admission_number = %s AND id <> %d LIMIT 1",
+					$admission_number,
+					$student_id
+				)
+			);
+			if ( $duplicate ) {
+				wp_safe_redirect( admin_url( 'admin.php?page=wpsf-students&wpsf_student=duplicate' ) );
+				exit;
+			}
+			$update['admission_number'] = $admission_number;
+		}
+
+		$updated = $wpdb->update( $table, $update, array( 'id' => $student_id ) );
+		if ( false === $updated ) {
+			wp_safe_redirect( admin_url( 'admin.php?page=wpsf-students&wpsf_student=error' ) );
+			exit;
+		}
+
+		WPSF_Database::audit( 'student_status_changed', 'student', $student_id, array( 'status' => $status ) );
+		wp_safe_redirect( admin_url( 'admin.php?page=wpsf-students&wpsf_student=updated' ) );
+		exit;
 	}
 
 	/**
