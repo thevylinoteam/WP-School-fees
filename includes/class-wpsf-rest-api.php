@@ -67,6 +67,41 @@ class WPSF_REST_API {
 
 		register_rest_route(
 			'wpsf/v1',
+			'/academic-sessions',
+			array(
+				array( 'methods' => WP_REST_Server::READABLE, 'callback' => array( $this, 'list_academic_sessions' ), 'permission_callback' => array( $this, 'can_view_academics' ) ),
+				array( 'methods' => WP_REST_Server::CREATABLE, 'callback' => array( $this, 'create_academic_session' ), 'permission_callback' => array( $this, 'can_manage_academics' ) ),
+			)
+		);
+		register_rest_route(
+			'wpsf/v1',
+			'/academic-sessions/(?P<id>\d+)',
+			array(
+				array( 'methods' => WP_REST_Server::READABLE, 'callback' => array( $this, 'get_academic_session' ), 'permission_callback' => array( $this, 'can_view_academics' ) ),
+				array( 'methods' => WP_REST_Server::EDITABLE, 'callback' => array( $this, 'update_academic_session' ), 'permission_callback' => array( $this, 'can_manage_academics' ) ),
+				array( 'methods' => WP_REST_Server::DELETABLE, 'callback' => array( $this, 'archive_academic_session' ), 'permission_callback' => array( $this, 'can_manage_academics' ) ),
+			)
+		);
+		register_rest_route(
+			'wpsf/v1',
+			'/classes',
+			array(
+				array( 'methods' => WP_REST_Server::READABLE, 'callback' => array( $this, 'list_classes' ), 'permission_callback' => array( $this, 'can_view_academics' ) ),
+				array( 'methods' => WP_REST_Server::CREATABLE, 'callback' => array( $this, 'create_class' ), 'permission_callback' => array( $this, 'can_manage_academics' ) ),
+			)
+		);
+		register_rest_route(
+			'wpsf/v1',
+			'/classes/(?P<id>\d+)',
+			array(
+				array( 'methods' => WP_REST_Server::READABLE, 'callback' => array( $this, 'get_class' ), 'permission_callback' => array( $this, 'can_view_academics' ) ),
+				array( 'methods' => WP_REST_Server::EDITABLE, 'callback' => array( $this, 'update_class' ), 'permission_callback' => array( $this, 'can_manage_academics' ) ),
+				array( 'methods' => WP_REST_Server::DELETABLE, 'callback' => array( $this, 'archive_class' ), 'permission_callback' => array( $this, 'can_manage_academics' ) ),
+			)
+		);
+
+		register_rest_route(
+			'wpsf/v1',
 			'/fee-heads',
 			array(
 				array(
@@ -152,6 +187,254 @@ class WPSF_REST_API {
 				'permission_callback' => array( $this, 'can_view_reports' ),
 			)
 		);
+	}
+
+	public function can_view_academics() {
+		return current_user_can( 'wpsf_view_academics' );
+	}
+
+	public function can_manage_academics() {
+		return current_user_can( 'wpsf_manage_academics' );
+	}
+
+	private function academic_year_valid( $year ) {
+		if ( ! is_string( $year ) || ! preg_match( '/^(\d{4})-(\d{2})$/D', $year, $matches ) ) {
+			return false;
+		}
+		return ( ( (int) $matches[1] + 1 ) % 100 ) === (int) $matches[2];
+	}
+
+	private function academic_session_by_id( $id ) {
+		global $wpdb;
+		$table = WPSF_Database::table( 'academic_sessions' );
+		return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $id ), ARRAY_A );
+	}
+
+	private function class_by_id( $id ) {
+		global $wpdb;
+		$table = WPSF_Database::table( 'classes' );
+		$sessions = WPSF_Database::table( 'academic_sessions' );
+		return $wpdb->get_row( $wpdb->prepare( "SELECT c.*, s.status AS session_status FROM {$table} c LEFT JOIN {$sessions} s ON s.academic_year = c.academic_year WHERE c.id = %d", $id ), ARRAY_A );
+	}
+
+	public function list_academic_sessions( $request ) {
+		global $wpdb;
+		$table = WPSF_Database::table( 'academic_sessions' );
+		list( $page, $per_page, $offset ) = $this->pagination( $request );
+		$total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" );
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} ORDER BY start_date DESC, id DESC LIMIT %d OFFSET %d", $per_page, $offset ), ARRAY_A );
+		return $this->paginated_response( $rows, $total, $page, $per_page );
+	}
+
+	public function create_academic_session( $request ) {
+		global $wpdb;
+		$year = sanitize_text_field( (string) $request->get_param( 'academic_year' ) );
+		$start = sanitize_text_field( (string) $request->get_param( 'start_date' ) );
+		$end = sanitize_text_field( (string) $request->get_param( 'end_date' ) );
+		if ( ! $this->academic_year_valid( $year ) || ! $this->valid_date_or_empty( $start ) || ! $this->valid_date_or_empty( $end ) || '' === $start || '' === $end || $start >= $end ) {
+			return new WP_Error( 'wpsf_invalid_academic_session', __( 'Provide a valid academic year (for example 2026-27) and a valid start and end date.', 'wp-school-fees' ), array( 'status' => 400 ) );
+		}
+		$table = WPSF_Database::table( 'academic_sessions' );
+		if ( $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE academic_year = %s LIMIT 1", $year ) ) ) {
+			return new WP_Error( 'wpsf_duplicate_academic_session', __( 'That academic session already exists.', 'wp-school-fees' ), array( 'status' => 409 ) );
+		}
+		$is_current = rest_sanitize_boolean( $request->get_param( 'is_current' ) );
+		if ( ! $wpdb->get_var( "SELECT id FROM {$table} WHERE is_current = 1 LIMIT 1" ) ) {
+			$is_current = true;
+		}
+		if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
+			return new WP_Error( 'wpsf_transaction_failed', __( 'Unable to start database transaction.', 'wp-school-fees' ), array( 'status' => 500 ) );
+		}
+		if ( $is_current ) {
+			$wpdb->query( "UPDATE {$table} SET is_current = 0" );
+		}
+		$now = current_time( 'mysql' );
+		$inserted = $wpdb->insert( $table, array(
+			'academic_year' => $year, 'start_date' => $start, 'end_date' => $end,
+			'status' => 'active', 'is_current' => $is_current ? 1 : 0, 'created_at' => $now, 'updated_at' => $now,
+		) );
+		if ( false === $inserted ) {
+			$wpdb->query( 'ROLLBACK' );
+			return new WP_Error( 'wpsf_session_create_failed', __( 'Academic session could not be created.', 'wp-school-fees' ), array( 'status' => 409 ) );
+		}
+		$id = (int) $wpdb->insert_id;
+		if ( false === $wpdb->query( 'COMMIT' ) ) {
+			$wpdb->query( 'ROLLBACK' );
+			return new WP_Error( 'wpsf_commit_failed', __( 'Academic session save could not be confirmed.', 'wp-school-fees' ), array( 'status' => 500 ) );
+		}
+		WPSF_Database::audit( 'academic_session_created', 'academic_session', $id, array( 'academic_year' => $year, 'is_current' => $is_current ) );
+		return new WP_REST_Response( array( 'data' => $this->academic_session_by_id( $id ) ), 201 );
+	}
+
+	public function get_academic_session( $request ) {
+		$row = $this->academic_session_by_id( absint( $request['id'] ) );
+		return $row ? rest_ensure_response( array( 'data' => $row ) ) : new WP_Error( 'wpsf_session_not_found', __( 'Academic session not found.', 'wp-school-fees' ), array( 'status' => 404 ) );
+	}
+
+	public function update_academic_session( $request ) {
+		global $wpdb;
+		$id = absint( $request['id'] );
+		$current = $this->academic_session_by_id( $id );
+		if ( ! $current ) {
+			return new WP_Error( 'wpsf_session_not_found', __( 'Academic session not found.', 'wp-school-fees' ), array( 'status' => 404 ) );
+		}
+		$year = $request->has_param( 'academic_year' ) ? sanitize_text_field( (string) $request->get_param( 'academic_year' ) ) : $current['academic_year'];
+		$start = $request->has_param( 'start_date' ) ? sanitize_text_field( (string) $request->get_param( 'start_date' ) ) : $current['start_date'];
+		$end = $request->has_param( 'end_date' ) ? sanitize_text_field( (string) $request->get_param( 'end_date' ) ) : $current['end_date'];
+		$status = $request->has_param( 'status' ) ? sanitize_key( (string) $request->get_param( 'status' ) ) : $current['status'];
+		$is_current = $request->has_param( 'is_current' ) ? rest_sanitize_boolean( $request->get_param( 'is_current' ) ) : (bool) $current['is_current'];
+		if ( ! $this->academic_year_valid( $year ) || ! $this->valid_date_or_empty( $start ) || ! $this->valid_date_or_empty( $end ) || $start >= $end || ! in_array( $status, array( 'active', 'closed' ), true ) ) {
+			return new WP_Error( 'wpsf_invalid_academic_session', __( 'Academic session details are invalid.', 'wp-school-fees' ), array( 'status' => 400 ) );
+		}
+		if ( 'closed' === $status ) {
+			$is_current = false;
+		}
+		$table = WPSF_Database::table( 'academic_sessions' );
+		if ( $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE academic_year = %s AND id <> %d LIMIT 1", $year, $id ) ) ) {
+			return new WP_Error( 'wpsf_duplicate_academic_session', __( 'That academic year is already in use.', 'wp-school-fees' ), array( 'status' => 409 ) );
+		}
+		if ( $is_current ) {
+			$wpdb->query( 'START TRANSACTION' );
+			$wpdb->query( $wpdb->prepare( "UPDATE {$table} SET is_current = 0 WHERE id <> %d", $id ) );
+		}
+		$updated = $wpdb->update( $table, array(
+			'academic_year' => $year, 'start_date' => $start, 'end_date' => $end, 'status' => $status,
+			'is_current' => $is_current ? 1 : 0, 'updated_at' => current_time( 'mysql' ),
+		), array( 'id' => $id ) );
+		if ( false === $updated ) {
+			if ( $is_current ) { $wpdb->query( 'ROLLBACK' ); }
+			return new WP_Error( 'wpsf_session_update_failed', __( 'Academic session could not be updated.', 'wp-school-fees' ), array( 'status' => 400 ) );
+		}
+		if ( $is_current && false === $wpdb->query( 'COMMIT' ) ) {
+			$wpdb->query( 'ROLLBACK' );
+			return new WP_Error( 'wpsf_commit_failed', __( 'Academic session update could not be confirmed.', 'wp-school-fees' ), array( 'status' => 500 ) );
+		}
+		WPSF_Database::audit( 'academic_session_updated', 'academic_session', $id );
+		return rest_ensure_response( array( 'data' => $this->academic_session_by_id( $id ) ) );
+	}
+
+	public function archive_academic_session( $request ) {
+		global $wpdb;
+		$id = absint( $request['id'] );
+		if ( ! $this->academic_session_by_id( $id ) ) {
+			return new WP_Error( 'wpsf_session_not_found', __( 'Academic session not found.', 'wp-school-fees' ), array( 'status' => 404 ) );
+		}
+		$updated = $wpdb->update( WPSF_Database::table( 'academic_sessions' ), array( 'status' => 'closed', 'is_current' => 0, 'updated_at' => current_time( 'mysql' ) ), array( 'id' => $id ) );
+		if ( false === $updated ) {
+			return new WP_Error( 'wpsf_session_archive_failed', __( 'Academic session could not be closed.', 'wp-school-fees' ), array( 'status' => 500 ) );
+		}
+		WPSF_Database::audit( 'academic_session_closed', 'academic_session', $id );
+		return rest_ensure_response( array( 'success' => true, 'message' => __( 'Academic session closed. Existing records are retained.', 'wp-school-fees' ) ) );
+	}
+
+	public function list_classes( $request ) {
+		global $wpdb;
+		$table = WPSF_Database::table( 'classes' );
+		$where = array( '1=1' );
+		$params = array();
+		foreach ( array( 'academic_year', 'class_name', 'status' ) as $field ) {
+			$value = $request->get_param( $field );
+			if ( null !== $value && '' !== $value ) {
+				$where[] = 'c.' . $field . ' = %s';
+				$params[] = sanitize_text_field( $value );
+			}
+		}
+		list( $page, $per_page, $offset ) = $this->pagination( $request );
+		$where_sql = implode( ' AND ', $where );
+		$total = (int) $wpdb->get_var( $this->prepare_query( "SELECT COUNT(*) FROM {$table} c WHERE {$where_sql}", $params ) );
+		$sql = "SELECT c.* FROM {$table} c WHERE {$where_sql} ORDER BY c.academic_year DESC, c.class_name ASC, c.section ASC LIMIT %d OFFSET %d";
+		$rows = $wpdb->get_results( $wpdb->prepare( $sql, array_merge( $params, array( $per_page, $offset ) ) ), ARRAY_A );
+		return $this->paginated_response( $rows, $total, $page, $per_page );
+	}
+
+	public function create_class( $request ) {
+		global $wpdb;
+		$name = sanitize_text_field( (string) $request->get_param( 'class_name' ) );
+		$section = sanitize_text_field( (string) $request->get_param( 'section' ) );
+		$year = sanitize_text_field( (string) $request->get_param( 'academic_year' ) );
+		$capacity = $request->get_param( 'capacity' );
+		$capacity = '' === $capacity || null === $capacity ? 0 : absint( $capacity );
+		if ( '' === $name || strlen( $name ) > 100 || strlen( $section ) > 50 || ! $this->academic_year_valid( $year ) || $capacity > 100000 ) {
+			return new WP_Error( 'wpsf_invalid_class', __( 'Provide a valid class name, academic session and capacity.', 'wp-school-fees' ), array( 'status' => 400 ) );
+		}
+		$sessions = WPSF_Database::table( 'academic_sessions' );
+		if ( ! $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$sessions} WHERE academic_year = %s AND status = 'active'", $year ) ) ) {
+			return new WP_Error( 'wpsf_session_not_active', __( 'Select an active academic session before adding a class.', 'wp-school-fees' ), array( 'status' => 400 ) );
+		}
+		$now = current_time( 'mysql' );
+		$inserted = $wpdb->insert( WPSF_Database::table( 'classes' ), array(
+			'class_name' => $name, 'section' => $section, 'academic_year' => $year, 'capacity' => $capacity,
+			'status' => 'active', 'created_at' => $now, 'updated_at' => $now,
+		) );
+		if ( false === $inserted ) {
+			return new WP_Error( 'wpsf_duplicate_class', __( 'Class and section already exist for this academic session.', 'wp-school-fees' ), array( 'status' => 409 ) );
+		}
+		$id = (int) $wpdb->insert_id;
+		WPSF_Database::audit( 'class_created', 'class', $id, array( 'class_name' => $name, 'section' => $section, 'academic_year' => $year ) );
+		return new WP_REST_Response( array( 'data' => $this->class_by_id( $id ) ), 201 );
+	}
+
+	public function get_class( $request ) {
+		$row = $this->class_by_id( absint( $request['id'] ) );
+		return $row ? rest_ensure_response( array( 'data' => $row ) ) : new WP_Error( 'wpsf_class_not_found', __( 'Class not found.', 'wp-school-fees' ), array( 'status' => 404 ) );
+	}
+
+	public function update_class( $request ) {
+		global $wpdb;
+		$id = absint( $request['id'] );
+		$current = $this->class_by_id( $id );
+		if ( ! $current ) {
+			return new WP_Error( 'wpsf_class_not_found', __( 'Class not found.', 'wp-school-fees' ), array( 'status' => 404 ) );
+		}
+		$name = $request->has_param( 'class_name' ) ? sanitize_text_field( (string) $request->get_param( 'class_name' ) ) : $current['class_name'];
+		$section = $request->has_param( 'section' ) ? sanitize_text_field( (string) $request->get_param( 'section' ) ) : $current['section'];
+		$year = $request->has_param( 'academic_year' ) ? sanitize_text_field( (string) $request->get_param( 'academic_year' ) ) : $current['academic_year'];
+		$capacity = $request->has_param( 'capacity' ) ? absint( $request->get_param( 'capacity' ) ) : (int) $current['capacity'];
+		$status = $request->has_param( 'status' ) ? sanitize_key( (string) $request->get_param( 'status' ) ) : $current['status'];
+		if ( '' === $name || strlen( $name ) > 100 || strlen( $section ) > 50 || ! $this->academic_year_valid( $year ) || $capacity > 100000 || ! in_array( $status, array( 'active', 'archived' ), true ) ) {
+			return new WP_Error( 'wpsf_invalid_class', __( 'Class details are invalid.', 'wp-school-fees' ), array( 'status' => 400 ) );
+		}
+		$students = WPSF_Database::table( 'students' );
+		$assigned = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$students} WHERE class_id = %d AND status IN ('pending','active')", $id ) );
+		$identity_changed = $name !== $current['class_name'] || $section !== $current['section'] || $year !== $current['academic_year'];
+		if ( $assigned && ( $identity_changed || 'archived' === $status ) ) {
+			return new WP_Error( 'wpsf_class_has_students', __( 'This class has pending or active students. Move or archive those students before changing or archiving the class.', 'wp-school-fees' ), array( 'status' => 409 ) );
+		}
+		$sessions = WPSF_Database::table( 'academic_sessions' );
+		if ( 'active' === $status && ! $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$sessions} WHERE academic_year = %s AND status = 'active'", $year ) ) ) {
+			return new WP_Error( 'wpsf_session_not_active', __( 'An active class requires an active academic session.', 'wp-school-fees' ), array( 'status' => 400 ) );
+		}
+		$updated = $wpdb->update( WPSF_Database::table( 'classes' ), array(
+			'class_name' => $name, 'section' => $section, 'academic_year' => $year, 'capacity' => $capacity,
+			'status' => $status, 'updated_at' => current_time( 'mysql' ),
+		), array( 'id' => $id ) );
+		if ( false === $updated ) {
+			return new WP_Error( 'wpsf_class_update_failed', __( 'Class could not be updated; check for a duplicate class and section.', 'wp-school-fees' ), array( 'status' => 409 ) );
+		}
+		WPSF_Database::audit( 'class_updated', 'class', $id );
+		return rest_ensure_response( array( 'data' => $this->class_by_id( $id ) ) );
+	}
+
+	public function archive_class( $request ) {
+		$updated_request = new WP_REST_Request( 'POST', '/wpsf/v1/classes/' . absint( $request['id'] ) );
+		$updated_request->set_param( 'status', 'archived' );
+		return $this->update_class( $updated_request );
+	}
+
+	private function class_assignment_data( $class_id, $exclude_student_id = 0 ) {
+		global $wpdb;
+		$class = $this->class_by_id( $class_id );
+		if ( ! $class || 'active' !== $class['status'] || 'active' !== $class['session_status'] ) {
+			return new WP_Error( 'wpsf_class_unavailable', __( 'Select a class in an active academic session.', 'wp-school-fees' ), array( 'status' => 400 ) );
+		}
+		if ( (int) $class['capacity'] > 0 ) {
+			$students = WPSF_Database::table( 'students' );
+			$count = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$students} WHERE class_id = %d AND status IN ('pending','active') AND id <> %d", $class_id, $exclude_student_id ) );
+			if ( $count >= (int) $class['capacity'] ) {
+				return new WP_Error( 'wpsf_class_full', __( 'The selected class has reached its registration capacity.', 'wp-school-fees' ), array( 'status' => 409 ) );
+			}
+		}
+		return array( 'class_id' => $class_id, 'class_name' => $class['class_name'], 'section' => $class['section'], 'academic_year' => $class['academic_year'] );
 	}
 
 	public function can_view_students() {
@@ -283,6 +566,13 @@ class WPSF_REST_API {
 		global $wpdb;
 
 		$data = $this->student_input( $request );
+		if ( ! empty( $data['class_id'] ) ) {
+			$assignment = $this->class_assignment_data( $data['class_id'] );
+			if ( is_wp_error( $assignment ) ) { return $assignment; }
+			$data = array_merge( $data, $assignment );
+		} else {
+			$data['class_id'] = null;
+		}
 		foreach ( array( 'first_name', 'class_name', 'academic_year', 'guardian_name', 'guardian_phone' ) as $required ) {
 			if ( empty( $data[ $required ] ) ) {
 				return new WP_Error( 'wpsf_required_field', sprintf( __( 'The %s field is required.', 'wp-school-fees' ), $required ), array( 'status' => 400 ) );
@@ -336,6 +626,7 @@ class WPSF_REST_API {
 			'last_name'      => sanitize_text_field( (string) $request->get_param( 'last_name' ) ),
 			'date_of_birth'  => sanitize_text_field( (string) $request->get_param( 'date_of_birth' ) ),
 			'gender'         => sanitize_key( (string) $request->get_param( 'gender' ) ),
+			'class_id'       => absint( $request->get_param( 'class_id' ) ),
 			'admission_number' => sanitize_text_field( (string) $request->get_param( 'admission_number' ) ),
 			'class_name'     => sanitize_text_field( (string) $request->get_param( 'class_name' ) ),
 			'section'        => sanitize_text_field( (string) $request->get_param( 'section' ) ),
@@ -381,7 +672,7 @@ class WPSF_REST_API {
 
 		$allowed = array(
 			'first_name', 'middle_name', 'last_name', 'date_of_birth', 'gender',
-			'admission_number', 'class_name', 'section', 'academic_year',
+			'admission_number', 'class_name', 'section', 'academic_year', 'class_id',
 			'guardian_name', 'guardian_phone', 'guardian_email', 'address', 'status',
 		);
 		$data = array();
@@ -391,7 +682,9 @@ class WPSF_REST_API {
 				continue;
 			}
 			$value = $request->get_param( $field );
-			if ( 'guardian_email' === $field ) {
+			if ( 'class_id' === $field ) {
+				$value = absint( $value );
+			} elseif ( 'guardian_email' === $field ) {
 				$value = sanitize_email( $value );
 				if ( '' !== $value && ! is_email( $value ) ) {
 					return new WP_Error( 'wpsf_invalid_email', __( 'Please provide a valid guardian email address.', 'wp-school-fees' ), array( 'status' => 400 ) );
@@ -406,6 +699,15 @@ class WPSF_REST_API {
 			$data[ $field ] = $value;
 		}
 
+		if ( isset( $data['class_id'] ) ) {
+			if ( $data['class_id'] ) {
+				$assignment = $this->class_assignment_data( $data['class_id'], $id );
+				if ( is_wp_error( $assignment ) ) { return $assignment; }
+				$data = array_merge( $data, $assignment );
+			} else {
+				$data['class_id'] = null;
+			}
+		}
 		if ( isset( $data['status'] ) && ! in_array( $data['status'], array( 'pending', 'active', 'inactive' ), true ) ) {
 			return new WP_Error( 'wpsf_invalid_status', __( 'Student status must be pending, active or inactive.', 'wp-school-fees' ), array( 'status' => 400 ) );
 		}
