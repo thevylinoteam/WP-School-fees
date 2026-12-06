@@ -78,12 +78,12 @@ wpsf_request( 'POST', 'payments', array_merge( $payment, array( 'transaction_ref
 wpsf_request( 'POST', 'payments', array_merge( $payment, array( 'transaction_reference' => 'TEST-REFERENCE-003', 'amount' => '599.75', 'allocations' => array( array( 'invoice_id' => $invoice_id, 'amount' => '599.75' ) ) ) ), 201 );
 $record = wpsf_request( 'GET', 'invoices/' . $invoice_id )['data'];
 wpsf_expect( 'paid' === $record['status'] && '1000.00' === $record['paid_amount'], 'Invoice settled exactly' );
-$summary = wpsf_request( 'GET', 'reports/summary' )['data'];
-wpsf_expect( 1050.0 === (float) $summary['total_collected'] && 0.0 === (float) $summary['total_outstanding'], 'Collection and outstanding totals reconcile' );
 $cash_invoice = wpsf_request( 'POST', 'invoices', array( 'student_id' => $second, 'items' => array( array( 'description' => 'Cash test fee', 'amount' => '50.00' ) ) ), 201 )['data'];
 	$cash = array( 'student_id' => $second, 'method' => 'cash', 'amount' => '50.00', 'allocations' => array( array( 'invoice_id' => (int) $cash_invoice['id'], 'amount' => '50.00' ) ) );
 	wpsf_request( 'POST', 'payments', $cash, 201 );
 	wpsf_request( 'POST', 'payments', $cash, 409 );
 	$payments = wpsf_request( 'GET', 'payments' );
 	wpsf_expect( 3 === (int) $payments['pagination']['total'], 'Duplicate cash retries do not create extra payment records' );
+$summary = wpsf_request( 'GET', 'reports/summary' )['data'];
+wpsf_expect( 1050.0 === (float) $summary['total_collected'] && 0.0 === (float) $summary['total_outstanding'], 'Collection and outstanding totals reconcile' );
 WP_CLI::success( 'Integration smoke tests completed.' );
