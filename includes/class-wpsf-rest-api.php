@@ -1212,6 +1212,22 @@ class WPSF_REST_API {
 			return new WP_Error( 'wpsf_duplicate_payment', __( 'This payment reference has already been recorded for this student.', 'wp-school-fees' ), array( 'status' => 409 ) );
 		}
 		ksort( $clean_allocations, SORT_NUMERIC );
+		$idempotency_key = sanitize_text_field( (string) $request->get_param( 'idempotency_key' ) );
+		if ( '' !== $idempotency_key && ! preg_match( '/^[A-Za-z0-9._:-]{8,64}$/D', $idempotency_key ) ) {
+			$wpdb->query( 'ROLLBACK' );
+			return new WP_Error( 'wpsf_invalid_idempotency_key', __( 'Idempotency key must be 8 to 64 safe characters.', 'wp-school-fees' ), array( 'status' => 400 ) );
+		}
+		if ( '' === $idempotency_key ) {
+			$idempotency_key = hash( 'sha256', wp_json_encode( array(
+				'student_id' => $student_id, 'method' => $method, 'payment_date' => $payment_date,
+				'amount' => $amount, 'allocations' => $clean_allocations, 'reference' => $reference,
+			) ) );
+		}
+		$existing_payment = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$payment_table} WHERE idempotency_key = %s LIMIT 1", $idempotency_key ) );
+		if ( $existing_payment ) {
+			$wpdb->query( 'ROLLBACK' );
+			return new WP_Error( 'wpsf_duplicate_payment_request', __( 'This payment request has already been recorded. Check the existing receipt before retrying.', 'wp-school-fees' ), array( 'status' => 409 ) );
+		}
 		$locked_invoices = array();
 		foreach ( $clean_allocations as $invoice_id => $allocation_amount ) {
 			$invoice = $wpdb->get_row(
@@ -1239,6 +1255,7 @@ class WPSF_REST_API {
 				'amount'                => $amount,
 				'method'                => $method,
 				'transaction_reference' => $reference,
+				'idempotency_key'      => $idempotency_key,
 				'notes'                 => sanitize_textarea_field( (string) $request->get_param( 'notes' ) ),
 				'received_by'           => get_current_user_id(),
 				'status'                => 'completed',
@@ -1247,8 +1264,9 @@ class WPSF_REST_API {
 		);
 
 		if ( false === $inserted ) {
+			$duplicate = false !== stripos( $wpdb->last_error, 'duplicate' );
 			$wpdb->query( 'ROLLBACK' );
-			return new WP_Error( 'wpsf_payment_create_failed', __( 'Payment could not be recorded.', 'wp-school-fees' ), array( 'status' => 500 ) );
+			return new WP_Error( $duplicate ? 'wpsf_duplicate_payment_request' : 'wpsf_payment_create_failed', $duplicate ? __( 'This payment request has already been recorded.', 'wp-school-fees' ) : __( 'Payment could not be recorded.', 'wp-school-fees' ), array( 'status' => $duplicate ? 409 : 500 ) );
 		}
 
 		$payment_id = (int) $wpdb->insert_id;
