@@ -18,6 +18,7 @@ class WPSF_Admin {
 	 */
 	public function init() {
 		add_action( 'admin_menu', array( $this, 'register_menus' ) );
+		add_action( 'admin_post_wpsf_admin_create', array( $this, 'handle_admin_create' ) );
 		add_action( 'admin_post_wpsf_add_fee_head', array( $this, 'handle_add_fee_head' ) );
 		add_action( 'admin_post_wpsf_update_student_status', array( $this, 'handle_update_student_status' ) );
 	}
@@ -115,6 +116,7 @@ class WPSF_Admin {
 		?>
 		<div class="wrap">
 			<h1><?php esc_html_e( 'Students & Registrations', 'wp-school-fees' ); ?></h1>
+			<?php $this->render_create_form( 'students' ); ?>
 			<?php
 			$student_notice = isset( $_GET['wpsf_student'] ) ? sanitize_key( wp_unslash( $_GET['wpsf_student'] ) ) : '';
 			if ( 'updated' === $student_notice ) {
@@ -148,7 +150,7 @@ class WPSF_Admin {
 						<td><?php echo esc_html( $record['guardian_phone'] ); ?></td>
 						<td><span class="dashicons dashicons-marker"></span><?php echo esc_html( ucfirst( $record['status'] ) ); ?></td>
 						<td>
-							<?php if ( 'pending' === $record['status'] || 'active' === $record['status'] ) : ?>
+							<?php if ( current_user_can( 'wpsf_manage_students' ) && in_array( $record['status'], array( 'pending', 'active' ), true ) ) : ?>
 								<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
 									<input type="hidden" name="action" value="wpsf_update_student_status">
 									<input type="hidden" name="student_id" value="<?php echo esc_attr( $record['id'] ); ?>">
@@ -188,6 +190,8 @@ class WPSF_Admin {
 		?>
 		<div class="wrap">
 			<h1><?php esc_html_e( 'Fee Setup', 'wp-school-fees' ); ?></h1>
+			<?php $this->render_create_form( 'fee-structures' ); ?>
+			<?php if ( current_user_can( 'wpsf_manage_fees' ) ) : ?>
 			<h2><?php esc_html_e( 'Add a fee head', 'wp-school-fees' ); ?></h2>
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="max-width:650px;background:#fff;border:1px solid #c3c4c7;padding:16px;">
 				<input type="hidden" name="action" value="wpsf_add_fee_head">
@@ -198,6 +202,7 @@ class WPSF_Admin {
 				<p><label><input type="checkbox" name="is_mandatory" value="1" checked> <?php esc_html_e( 'Mandatory fee', 'wp-school-fees' ); ?></label></p>
 				<?php submit_button( __( 'Add fee head', 'wp-school-fees' ), 'primary', 'submit', false ); ?>
 			</form>
+			<?php endif; ?>
 			<h2><?php esc_html_e( 'Existing fee heads', 'wp-school-fees' ); ?></h2>
 			<table class="widefat striped">
 				<thead><tr><th><?php esc_html_e( 'Name', 'wp-school-fees' ); ?></th><th><?php esc_html_e( 'Code', 'wp-school-fees' ); ?></th><th><?php esc_html_e( 'Mandatory', 'wp-school-fees' ); ?></th><th><?php esc_html_e( 'Status', 'wp-school-fees' ); ?></th></tr></thead>
@@ -209,7 +214,7 @@ class WPSF_Admin {
 				<?php endif; ?>
 				</tbody>
 			</table>
-			<p><?php esc_html_e( 'Fee structures and invoice creation are available through the authenticated REST API in this initial development release.', 'wp-school-fees' ); ?></p>
+			<?php $this->render_structures(); ?>
 		</div>
 		<?php
 	}
@@ -221,7 +226,7 @@ class WPSF_Admin {
 	 */
 	public function handle_update_student_status() {
 		if ( ! current_user_can( 'wpsf_manage_students' ) ) {
-			wp_die( esc_html__( 'You are not allowed to manage students.', 'wp-school-fees' ), 403 );
+			wp_die( esc_html__( 'You are not allowed to manage students.', 'wp-school-fees' ), '', array( 'response' => 403 ) );
 		}
 
 		$student_id = isset( $_POST['student_id'] ) ? absint( $_POST['student_id'] ) : 0;
@@ -279,7 +284,7 @@ class WPSF_Admin {
 	 */
 	public function handle_add_fee_head() {
 		if ( ! current_user_can( 'wpsf_manage_fees' ) ) {
-			wp_die( esc_html__( 'You are not allowed to manage fee heads.', 'wp-school-fees' ), 403 );
+			wp_die( esc_html__( 'You are not allowed to manage fee heads.', 'wp-school-fees' ), '', array( 'response' => 403 ) );
 		}
 
 		check_admin_referer( 'wpsf_add_fee_head', 'wpsf_fee_head_nonce' );
@@ -300,7 +305,7 @@ class WPSF_Admin {
 
 		global $wpdb;
 		$now = current_time( 'mysql' );
-		$wpdb->insert(
+		$inserted = $wpdb->insert(
 			WPSF_Database::table( 'fee_heads' ),
 			array(
 				'name'         => $name,
@@ -313,7 +318,7 @@ class WPSF_Admin {
 			)
 		);
 
-		if ( false === $wpdb->insert_id ) {
+		if ( false === $inserted ) {
 			wp_safe_redirect( add_query_arg( 'wpsf_fee', 'error', admin_url( 'admin.php?page=wpsf-fees' ) ) );
 			exit;
 		}
@@ -336,6 +341,7 @@ class WPSF_Admin {
 		?>
 		<div class="wrap">
 			<h1><?php esc_html_e( 'Fee Invoices', 'wp-school-fees' ); ?></h1>
+			<?php $this->render_create_form( 'invoices' ); ?>
 			<table class="widefat striped">
 				<thead><tr><th><?php esc_html_e( 'Invoice', 'wp-school-fees' ); ?></th><th><?php esc_html_e( 'Student', 'wp-school-fees' ); ?></th><th><?php esc_html_e( 'Academic year', 'wp-school-fees' ); ?></th><th><?php esc_html_e( 'Due date', 'wp-school-fees' ); ?></th><th><?php esc_html_e( 'Total', 'wp-school-fees' ); ?></th><th><?php esc_html_e( 'Paid', 'wp-school-fees' ); ?></th><th><?php esc_html_e( 'Status', 'wp-school-fees' ); ?></th></tr></thead>
 				<tbody>
@@ -372,6 +378,7 @@ class WPSF_Admin {
 		?>
 		<div class="wrap">
 			<h1><?php esc_html_e( 'Fee Payments', 'wp-school-fees' ); ?></h1>
+			<?php $this->render_create_form( 'payments' ); ?>
 			<table class="widefat striped">
 				<thead><tr><th><?php esc_html_e( 'Receipt', 'wp-school-fees' ); ?></th><th><?php esc_html_e( 'Student', 'wp-school-fees' ); ?></th><th><?php esc_html_e( 'Date', 'wp-school-fees' ); ?></th><th><?php esc_html_e( 'Amount', 'wp-school-fees' ); ?></th><th><?php esc_html_e( 'Method', 'wp-school-fees' ); ?></th><th><?php esc_html_e( 'Reference', 'wp-school-fees' ); ?></th></tr></thead>
 				<tbody>
@@ -392,5 +399,151 @@ class WPSF_Admin {
 			<p><?php esc_html_e( 'Record payments using POST /wp-json/wpsf/v1/payments. Payments are allocated to invoices in a database transaction.', 'wp-school-fees' ); ?></p>
 		</div>
 		<?php
+	}
+
+	/** Admin entry forms use the same capability-checked REST business logic. */
+	private function create_config() {
+		return array(
+			'students' => array( 'wpsf_manage_students', 'wpsf-students', 'Add student', array(
+				'first_name' => array( 'First name', 'text', true ), 'last_name' => array( 'Last name', 'text', false ),
+				'admission_number' => array( 'Admission number', 'text', false ), 'class_name' => array( 'Class', 'text', true ),
+				'section' => array( 'Section', 'text', false ), 'academic_year' => array( 'Academic year', 'text', true ),
+				'guardian_name' => array( 'Guardian name', 'text', true ), 'guardian_phone' => array( 'Guardian phone', 'tel', true ),
+				'guardian_email' => array( 'Guardian email', 'email', false ), 'date_of_birth' => array( 'Date of birth', 'date', false ),
+			) ),
+			'fee-structures' => array( 'wpsf_manage_fees', 'wpsf-fees', 'Add class fee structure', array(
+				'fee_head_id' => array( 'Fee head', 'fee_head', true ), 'class_name' => array( 'Class', 'text', true ),
+				'academic_year' => array( 'Academic year', 'text', true ), 'amount' => array( 'Amount', 'money', true ),
+				'frequency' => array( 'Frequency', array( 'monthly', 'quarterly', 'half_yearly', 'annual', 'one_time' ), true ),
+				'due_date' => array( 'Due date', 'date', false ),
+			) ),
+			'invoices' => array( 'wpsf_manage_invoices', 'wpsf-invoices', 'Create invoice', array(
+				'student_id' => array( 'Student', 'student', true ), 'fee_head_id' => array( 'Fee head', 'fee_head', true ),
+				'description' => array( 'Description', 'text', true ), 'amount' => array( 'Amount', 'money', true ),
+				'due_date' => array( 'Due date', 'date', false ), 'discount_amount' => array( 'Discount', 'money_optional', false ),
+				'late_fee_amount' => array( 'Late fee', 'money_optional', false ),
+			) ),
+			'payments' => array( 'wpsf_manage_payments', 'wpsf-payments', 'Record payment', array(
+				'invoice_id' => array( 'Outstanding invoice', 'invoice', true ), 'amount' => array( 'Amount', 'money', true ),
+				'method' => array( 'Method', array( 'cash', 'bank_transfer', 'cheque', 'card', 'upi', 'online', 'other' ), true ),
+				'transaction_reference' => array( 'Transaction reference', 'text', false ), 'payment_date' => array( 'Payment date', 'date', false ),
+			) ),
+		);
+	}
+
+	private function render_create_form( $kind ) {
+		$config = $this->create_config()[ $kind ];
+		$notice = isset( $_GET['wpsf_result'] ) && is_string( $_GET['wpsf_result'] ) ? sanitize_key( wp_unslash( $_GET['wpsf_result'] ) ) : '';
+		if ( 'created' === $notice || 'failed' === $notice ) {
+			$success = 'created' === $notice;
+			printf( '<div class="notice notice-%s"><p>%s</p></div>', $success ? 'success' : 'error', esc_html( $success ? __( 'Record saved.', 'wp-school-fees' ) : __( 'Record could not be saved. Check values, duplicates and outstanding balance.', 'wp-school-fees' ) ) );
+		}
+		if ( ! current_user_can( $config[0] ) ) {
+			return;
+		}
+		?>
+		<details class="card" style="max-width:760px;margin:16px 0;padding:16px;">
+			<summary><strong><?php echo esc_html( $config[2] ); ?></strong></summary>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+				<input type="hidden" name="action" value="wpsf_admin_create">
+				<input type="hidden" name="kind" value="<?php echo esc_attr( $kind ); ?>">
+				<?php wp_nonce_field( 'wpsf_create_' . $kind ); ?>
+				<?php foreach ( $config[3] as $name => $field ) : ?>
+					<p><label for="wpsf-<?php echo esc_attr( $name ); ?>"><?php echo esc_html( $field[0] ); ?></label><br>
+					<?php $this->render_create_field( $name, $field[1], $field[2] ); ?></p>
+				<?php endforeach; ?>
+				<?php submit_button( $config[2], 'primary', 'submit', false ); ?>
+			</form>
+		</details>
+		<?php
+	}
+
+	private function render_create_field( $name, $type, $required ) {
+		global $wpdb;
+		$options = null;
+		if ( is_array( $type ) ) {
+			$options = array_combine( $type, array_map( static function ( $value ) { return ucwords( str_replace( '_', ' ', $value ) ); }, $type ) );
+		} elseif ( 'fee_head' === $type && current_user_can( 'wpsf_view_fees' ) ) {
+			$table = WPSF_Database::table( 'fee_heads' );
+			$options = $wpdb->get_results( "SELECT id, name AS label FROM {$table} WHERE status = 'active' ORDER BY name LIMIT 500", OBJECT_K );
+			$options = array_map( static function ( $row ) { return $row->label; }, $options ?: array() );
+		} elseif ( 'student' === $type && current_user_can( 'wpsf_view_students' ) ) {
+			$table = WPSF_Database::table( 'students' );
+			$options = $wpdb->get_results( "SELECT id, CONCAT(first_name, ' ', last_name, ' (', registration_number, ')') AS label FROM {$table} WHERE status = 'active' ORDER BY id DESC LIMIT 500", OBJECT_K );
+			$options = array_map( static function ( $row ) { return $row->label; }, $options ?: array() );
+		} elseif ( 'invoice' === $type && current_user_can( 'wpsf_view_invoices' ) ) {
+			$table = WPSF_Database::table( 'invoices' );
+			$options = $wpdb->get_results( "SELECT id, CONCAT(invoice_number, ' | Balance: ', total_amount - paid_amount) AS label FROM {$table} WHERE status IN ('pending','partial','overdue') AND total_amount > paid_amount ORDER BY id DESC LIMIT 500", OBJECT_K );
+			$options = array_map( static function ( $row ) { return $row->label; }, $options ?: array() );
+		} elseif ( in_array( $type, array( 'fee_head', 'student', 'invoice' ), true ) ) {
+			$options = array();
+		}
+		if ( is_array( $options ) ) {
+			printf( '<select id="wpsf-%1$s" name="%1$s" %2$s><option value="">%3$s</option>', esc_attr( $name ), $required ? 'required' : '', esc_html__( 'Select', 'wp-school-fees' ) );
+			foreach ( $options as $id => $label ) {
+				printf( '<option value="%s">%s</option>', esc_attr( $id ), esc_html( $label ) );
+			}
+			echo '</select>';
+			return;
+		}
+		$money = in_array( $type, array( 'money', 'money_optional' ), true );
+		printf( '<input class="regular-text" id="wpsf-%1$s" name="%1$s" type="%2$s" %3$s %4$s>', esc_attr( $name ), esc_attr( $money ? 'number' : $type ), $required ? 'required' : '', $money ? 'step="0.01" min="0" max="9999999999"' : 'maxlength="120"' );
+	}
+
+	private function render_structures() {
+		global $wpdb;
+		$table = WPSF_Database::table( 'fee_structures' );
+		$heads = WPSF_Database::table( 'fee_heads' );
+		$rows = $wpdb->get_results( "SELECT f.*, h.name FROM {$table} f LEFT JOIN {$heads} h ON h.id = f.fee_head_id ORDER BY f.id DESC LIMIT 100", ARRAY_A );
+		echo '<h2>' . esc_html__( 'Class fee structures', 'wp-school-fees' ) . '</h2><table class="widefat striped"><thead><tr>';
+		foreach ( array( 'Fee', 'Class', 'Year', 'Amount', 'Frequency', 'Due date' ) as $label ) {
+			echo '<th>' . esc_html( $label ) . '</th>';
+		}
+		echo '</tr></thead><tbody>';
+		foreach ( $rows ?: array() as $row ) {
+			echo '<tr>';
+			foreach ( array( 'name', 'class_name', 'academic_year', 'amount', 'frequency', 'due_date' ) as $key ) {
+				echo '<td>' . esc_html( (string) $row[$key] ) . '</td>';
+			}
+			echo '</tr>';
+		}
+		if ( ! $rows ) {
+			echo '<tr><td colspan="6">' . esc_html__( 'No fee structures.', 'wp-school-fees' ) . '</td></tr>';
+		}
+		echo '</tbody></table>';
+	}
+
+	public function handle_admin_create() {
+		$kind = isset( $_POST['kind'] ) && is_string( $_POST['kind'] ) ? sanitize_key( wp_unslash( $_POST['kind'] ) ) : '';
+		$configs = $this->create_config();
+		if ( ! isset( $configs[$kind] ) || ! current_user_can( $configs[$kind][0] ) ) {
+			wp_die( esc_html__( 'Not allowed.', 'wp-school-fees' ), '', array( 'response' => 403 ) );
+		}
+		check_admin_referer( 'wpsf_create_' . $kind );
+		$config = $configs[$kind];
+		$data = array();
+		foreach ( $config[3] as $name => $field ) {
+			if ( isset( $_POST[$name] ) && is_string( $_POST[$name] ) ) {
+				$value = sanitize_text_field( wp_unslash( $_POST[$name] ) );
+				if ( '' !== $value ) {
+					$data[$name] = $value;
+				}
+			}
+		}
+		if ( 'invoices' === $kind ) {
+			$data['items'] = array( array( 'fee_head_id' => absint( $data['fee_head_id'] ?? 0 ), 'description' => $data['description'] ?? '', 'amount' => $data['amount'] ?? '' ) );
+		} elseif ( 'payments' === $kind ) {
+			global $wpdb;
+			$table = WPSF_Database::table( 'invoices' );
+			$id = absint( $data['invoice_id'] ?? 0 );
+			$data['student_id'] = (int) $wpdb->get_var( $wpdb->prepare( "SELECT student_id FROM {$table} WHERE id = %d", $id ) );
+			$data['allocations'] = array( array( 'invoice_id' => $id, 'amount' => $data['amount'] ?? '' ) );
+		}
+		$request = new WP_REST_Request( 'POST', '/wpsf/v1/' . $kind );
+		$request->set_body_params( $data );
+		$response = rest_do_request( $request );
+		$ok = 201 === $response->get_status();
+		wp_safe_redirect( add_query_arg( array( 'page' => $config[1], 'wpsf_result' => $ok ? 'created' : 'failed' ), admin_url( 'admin.php' ) ) );
+		exit;
 	}
 }
