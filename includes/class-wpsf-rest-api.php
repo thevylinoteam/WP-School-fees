@@ -417,6 +417,7 @@ class WPSF_REST_API {
 
 	public function archive_class( $request ) {
 		$updated_request = new WP_REST_Request( 'POST', '/wpsf/v1/classes/' . absint( $request['id'] ) );
+		$updated_request->set_param( 'id', absint( $request['id'] ) );
 		$updated_request->set_param( 'status', 'archived' );
 		return $this->update_class( $updated_request );
 	}
