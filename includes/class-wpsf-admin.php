@@ -39,10 +39,45 @@ class WPSF_Admin {
 			56
 		);
 
+		add_submenu_page( 'wpsf-dashboard', __( 'Academic Setup', 'wp-school-fees' ), __( 'Academic Setup', 'wp-school-fees' ), 'wpsf_view_academics', 'wpsf-academics', array( $this, 'render_academic_setup' ) );
 		add_submenu_page( 'wpsf-dashboard', __( 'Students', 'wp-school-fees' ), __( 'Students', 'wp-school-fees' ), 'wpsf_view_students', 'wpsf-students', array( $this, 'render_students' ) );
 		add_submenu_page( 'wpsf-dashboard', __( 'Fee Setup', 'wp-school-fees' ), __( 'Fee Setup', 'wp-school-fees' ), 'wpsf_view_fees', 'wpsf-fees', array( $this, 'render_fee_setup' ) );
 		add_submenu_page( 'wpsf-dashboard', __( 'Invoices', 'wp-school-fees' ), __( 'Invoices', 'wp-school-fees' ), 'wpsf_view_invoices', 'wpsf-invoices', array( $this, 'render_invoices' ) );
 		add_submenu_page( 'wpsf-dashboard', __( 'Payments', 'wp-school-fees' ), __( 'Payments', 'wp-school-fees' ), 'wpsf_view_payments', 'wpsf-payments', array( $this, 'render_payments' ) );
+	}
+
+
+	/**
+	 * Academic session and class setup.
+	 *
+	 * @return void
+	 */
+	public function render_academic_setup() {
+		global $wpdb;
+		$sessions = WPSF_Database::table( 'academic_sessions' );
+		$classes = WPSF_Database::table( 'classes' );
+		$session_rows = $wpdb->get_results( "SELECT * FROM {$sessions} ORDER BY start_date DESC LIMIT 100", ARRAY_A );
+		$class_rows = $wpdb->get_results( "SELECT c.*, s.status AS session_status FROM {$classes} c LEFT JOIN {$sessions} s ON s.academic_year = c.academic_year ORDER BY c.academic_year DESC, c.class_name, c.section LIMIT 200", ARRAY_A );
+		?>
+		<div class="wrap">
+			<h1><?php esc_html_e( 'Academic Setup', 'wp-school-fees' ); ?></h1>
+			<p><?php esc_html_e( 'Create academic sessions first, then configure classes and sections. Student registration can use these records and respect the seat capacity.', 'wp-school-fees' ); ?></p>
+			<?php $this->render_create_form( 'academic-sessions' ); ?>
+			<h2><?php esc_html_e( 'Academic sessions', 'wp-school-fees' ); ?></h2>
+			<table class="widefat striped"><thead><tr><th><?php esc_html_e( 'Academic year', 'wp-school-fees' ); ?></th><th><?php esc_html_e( 'Start', 'wp-school-fees' ); ?></th><th><?php esc_html_e( 'End', 'wp-school-fees' ); ?></th><th><?php esc_html_e( 'Status', 'wp-school-fees' ); ?></th><th><?php esc_html_e( 'Current', 'wp-school-fees' ); ?></th></tr></thead><tbody>
+			<?php if ( $session_rows ) : foreach ( $session_rows as $row ) : ?>
+				<tr><td><?php echo esc_html( $row['academic_year'] ); ?></td><td><?php echo esc_html( $row['start_date'] ); ?></td><td><?php echo esc_html( $row['end_date'] ); ?></td><td><?php echo esc_html( ucfirst( $row['status'] ) ); ?></td><td><?php echo $row['is_current'] ? esc_html__( 'Yes', 'wp-school-fees' ) : esc_html__( 'No', 'wp-school-fees' ); ?></td></tr>
+			<?php endforeach; else : ?><tr><td colspan="5"><?php esc_html_e( 'No academic sessions configured.', 'wp-school-fees' ); ?></td></tr><?php endif; ?>
+			</tbody></table>
+			<?php $this->render_create_form( 'classes' ); ?>
+			<h2><?php esc_html_e( 'Classes and sections', 'wp-school-fees' ); ?></h2>
+			<table class="widefat striped"><thead><tr><th><?php esc_html_e( 'Class', 'wp-school-fees' ); ?></th><th><?php esc_html_e( 'Section', 'wp-school-fees' ); ?></th><th><?php esc_html_e( 'Academic year', 'wp-school-fees' ); ?></th><th><?php esc_html_e( 'Capacity', 'wp-school-fees' ); ?></th><th><?php esc_html_e( 'Status', 'wp-school-fees' ); ?></th></tr></thead><tbody>
+			<?php if ( $class_rows ) : foreach ( $class_rows as $row ) : ?>
+				<tr><td><?php echo esc_html( $row['class_name'] ); ?></td><td><?php echo esc_html( $row['section'] ? $row['section'] : '—' ); ?></td><td><?php echo esc_html( $row['academic_year'] ); ?></td><td><?php echo (int) $row['capacity'] ? esc_html( number_format_i18n( (int) $row['capacity'] ) ) : esc_html__( 'Unlimited', 'wp-school-fees' ); ?></td><td><?php echo esc_html( ucfirst( $row['status'] ) ); ?></td></tr>
+			<?php endforeach; else : ?><tr><td colspan="5"><?php esc_html_e( 'No classes configured.', 'wp-school-fees' ); ?></td></tr><?php endif; ?>
+			</tbody></table>
+		</div>
+		<?php
 	}
 
 	/**
@@ -406,10 +441,19 @@ class WPSF_Admin {
 		return array(
 			'students' => array( 'wpsf_manage_students', 'wpsf-students', 'Add student', array(
 				'first_name' => array( 'First name', 'text', true ), 'last_name' => array( 'Last name', 'text', false ),
-				'admission_number' => array( 'Admission number', 'text', false ), 'class_name' => array( 'Class', 'text', true ),
-				'section' => array( 'Section', 'text', false ), 'academic_year' => array( 'Academic year', 'text', true ),
+				'admission_number' => array( 'Admission number', 'text', false ), 'class_id' => array( 'Class / section', 'class_record', true ),
 				'guardian_name' => array( 'Guardian name', 'text', true ), 'guardian_phone' => array( 'Guardian phone', 'tel', true ),
 				'guardian_email' => array( 'Guardian email', 'email', false ), 'date_of_birth' => array( 'Date of birth', 'date', false ),
+			) ),
+			'academic-sessions' => array( 'wpsf_manage_academics', 'wpsf-academics', 'Add academic session', array(
+				'academic_year' => array( 'Academic year (e.g. 2026-27)', 'text', true ),
+				'start_date' => array( 'Start date', 'date', true ), 'end_date' => array( 'End date', 'date', true ),
+				'is_current' => array( 'Set as current session', 'checkbox', false ),
+			) ),
+			'classes' => array( 'wpsf_manage_academics', 'wpsf-academics', 'Add class / section', array(
+				'class_name' => array( 'Class name', 'text', true ), 'section' => array( 'Section (optional)', 'text', false ),
+				'academic_year' => array( 'Academic session', 'academic_session', true ),
+				'capacity' => array( 'Seat capacity (0 = unlimited)', 'money_optional', false ),
 			) ),
 			'fee-structures' => array( 'wpsf_manage_fees', 'wpsf-fees', 'Add class fee structure', array(
 				'fee_head_id' => array( 'Fee head', 'fee_head', true ), 'class_name' => array( 'Class', 'text', true ),
@@ -430,7 +474,6 @@ class WPSF_Admin {
 			) ),
 		);
 	}
-
 	private function render_create_form( $kind ) {
 		$config = $this->create_config()[ $kind ];
 		$notice = isset( $_GET['wpsf_result'] ) && is_string( $_GET['wpsf_result'] ) ? sanitize_key( wp_unslash( $_GET['wpsf_result'] ) ) : '';
@@ -461,6 +504,10 @@ class WPSF_Admin {
 	private function render_create_field( $name, $type, $required ) {
 		global $wpdb;
 		$options = null;
+		if ( 'checkbox' === $type ) {
+			printf( '<label><input id="wpsf-%1$s" name="%1$s" type="checkbox" value="1"> %2$s</label>', esc_attr( $name ), esc_html__( 'Yes', 'wp-school-fees' ) );
+			return;
+		}
 		if ( is_array( $type ) ) {
 			$options = array_combine( $type, array_map( static function ( $value ) { return ucwords( str_replace( '_', ' ', $value ) ); }, $type ) );
 		} elseif ( 'fee_head' === $type && current_user_can( 'wpsf_view_fees' ) ) {
@@ -475,7 +522,16 @@ class WPSF_Admin {
 			$table = WPSF_Database::table( 'invoices' );
 			$options = $wpdb->get_results( "SELECT id, CONCAT(invoice_number, ' | Balance: ', total_amount - paid_amount) AS label FROM {$table} WHERE status IN ('pending','partial','overdue') AND total_amount > paid_amount ORDER BY id DESC LIMIT 500", OBJECT_K );
 			$options = array_map( static function ( $row ) { return $row->label; }, $options ?: array() );
-		} elseif ( in_array( $type, array( 'fee_head', 'student', 'invoice' ), true ) ) {
+		} elseif ( 'academic_session' === $type && current_user_can( 'wpsf_view_academics' ) ) {
+			$table = WPSF_Database::table( 'academic_sessions' );
+			$options = $wpdb->get_results( "SELECT academic_year AS id, academic_year AS label FROM {$table} WHERE status = 'active' ORDER BY start_date DESC LIMIT 100", OBJECT_K );
+			$options = array_map( static function ( $row ) { return $row->label; }, $options ?: array() );
+		} elseif ( 'class_record' === $type && current_user_can( 'wpsf_view_academics' ) ) {
+			$table = WPSF_Database::table( 'classes' );
+			$sessions = WPSF_Database::table( 'academic_sessions' );
+			$options = $wpdb->get_results( "SELECT c.id, CONCAT(c.class_name, IF(c.section = '', '', CONCAT(' - ', c.section)), ' (', c.academic_year, ')') AS label FROM {$table} c INNER JOIN {$sessions} s ON s.academic_year = c.academic_year WHERE c.status = 'active' AND s.status = 'active' ORDER BY c.academic_year DESC, c.class_name, c.section LIMIT 500", OBJECT_K );
+			$options = array_map( static function ( $row ) { return $row->label; }, $options ?: array() );
+		} elseif ( in_array( $type, array( 'fee_head', 'student', 'invoice', 'academic_session', 'class_record' ), true ) ) {
 			$options = array();
 		}
 		if ( is_array( $options ) ) {
@@ -489,7 +545,6 @@ class WPSF_Admin {
 		$money = in_array( $type, array( 'money', 'money_optional' ), true );
 		printf( '<input class="regular-text" id="wpsf-%1$s" name="%1$s" type="%2$s" %3$s %4$s>', esc_attr( $name ), esc_attr( $money ? 'number' : $type ), $required ? 'required' : '', $money ? 'step="0.01" min="0" max="9999999999"' : 'maxlength="120"' );
 	}
-
 	private function render_structures() {
 		global $wpdb;
 		$table = WPSF_Database::table( 'fee_structures' );
@@ -529,6 +584,9 @@ class WPSF_Admin {
 					$data[$name] = $value;
 				}
 			}
+		}
+		if ( 'academic-sessions' === $kind ) {
+			$data['is_current'] = isset( $_POST['is_current'] ) ? 1 : 0;
 		}
 		if ( 'invoices' === $kind ) {
 			$data['items'] = array( array( 'fee_head_id' => absint( $data['fee_head_id'] ?? 0 ), 'description' => $data['description'] ?? '', 'amount' => $data['amount'] ?? '' ) );
