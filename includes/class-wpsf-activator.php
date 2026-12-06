@@ -68,7 +68,7 @@ class WPSF_Activator {
 			KEY class_year (class_name,academic_year),
 			KEY guardian_phone (guardian_phone),
 			KEY status (status)
-		) {$collate};";
+		) ENGINE=InnoDB {$collate};";
 
 		$queries[] = "CREATE TABLE {$fee_heads} (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -82,7 +82,7 @@ class WPSF_Activator {
 			PRIMARY KEY  (id),
 			UNIQUE KEY code (code),
 			KEY status (status)
-		) {$collate};";
+		) ENGINE=InnoDB {$collate};";
 
 		$queries[] = "CREATE TABLE {$fee_structures} (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -100,7 +100,7 @@ class WPSF_Activator {
 			KEY fee_head_id (fee_head_id),
 			KEY class_year (class_name,academic_year),
 			KEY status (status)
-		) {$collate};";
+		) ENGINE=InnoDB {$collate};";
 
 		$queries[] = "CREATE TABLE {$invoices} (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -125,7 +125,7 @@ class WPSF_Activator {
 			KEY academic_year (academic_year),
 			KEY status (status),
 			KEY due_date (due_date)
-		) {$collate};";
+		) ENGINE=InnoDB {$collate};";
 
 		$queries[] = "CREATE TABLE {$invoice_items} (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -137,7 +137,7 @@ class WPSF_Activator {
 			PRIMARY KEY  (id),
 			KEY invoice_id (invoice_id),
 			KEY fee_head_id (fee_head_id)
-		) {$collate};";
+		) ENGINE=InnoDB {$collate};";
 
 		$queries[] = "CREATE TABLE {$payments} (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -156,7 +156,7 @@ class WPSF_Activator {
 			KEY student_id (student_id),
 			KEY payment_date (payment_date),
 			KEY method (method)
-		) {$collate};";
+		) ENGINE=InnoDB {$collate};";
 
 		$queries[] = "CREATE TABLE {$allocations} (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -167,7 +167,7 @@ class WPSF_Activator {
 			PRIMARY KEY  (id),
 			KEY payment_id (payment_id),
 			KEY invoice_id (invoice_id)
-		) {$collate};";
+		) ENGINE=InnoDB {$collate};";
 
 		$queries[] = "CREATE TABLE {$audit_logs} (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -181,7 +181,7 @@ class WPSF_Activator {
 			KEY actor_user_id (actor_user_id),
 			KEY object_lookup (object_type,object_id),
 			KEY created_at (created_at)
-		) {$collate};";
+		) ENGINE=InnoDB {$collate};";
 
 		foreach ( $queries as $query ) {
 			dbDelta( $query );
