@@ -164,9 +164,12 @@ class WPSF_Public_Registration {
 			exit;
 		}
 
-		if ( '' !== $fields['date_of_birth'] && ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $fields['date_of_birth'] ) ) {
-			wp_safe_redirect( add_query_arg( 'wpsf_registration', 'error', $target ) );
-			exit;
+		if ( '' !== $fields['date_of_birth'] ) {
+			$birth_date = DateTime::createFromFormat( '!Y-m-d', $fields['date_of_birth'] );
+			if ( ! $birth_date || $birth_date->format( 'Y-m-d' ) !== $fields['date_of_birth'] ) {
+				wp_safe_redirect( add_query_arg( 'wpsf_registration', 'error', $target ) );
+				exit;
+			}
 		}
 
 		if ( ! in_array( $fields['gender'], array( '', 'female', 'male', 'other', 'prefer_not_to_say' ), true ) ) {
