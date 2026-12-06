@@ -67,7 +67,7 @@ class WPSF_Admin {
 			<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px;max-width:1100px;margin:20px 0;">
 				<?php $this->metric_card( __( 'Active students', 'wp-school-fees' ), number_format_i18n( $student_count ) ); ?>
 				<?php $this->metric_card( __( 'Pending registrations', 'wp-school-fees' ), number_format_i18n( $pending_count ) ); ?>
-				<?php $this->metric_card( __( 'Outstanding fees', 'wp-school-fees' ), wp_strip_all_tags( wc_price( $invoice_due ) ) ); ?>
+				<?php $this->metric_card( __( 'Outstanding fees', 'wp-school-fees' ), number_format_i18n( $invoice_due, 2 ) ); ?>
 				<?php $this->metric_card( __( 'Payments recorded', 'wp-school-fees' ), number_format_i18n( $collected, 2 ) ); ?>
 			</div>
 			<div class="card" style="max-width:1060px;padding:18px;">
