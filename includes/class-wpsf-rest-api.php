@@ -225,7 +225,7 @@ class WPSF_REST_API {
 	 */
 	private function prepare_query( $sql, $params ) {
 		global $wpdb;
-		return empty( $params ) ? $sql : $this->prepare_query( $sql, $params );
+		return empty( $params ) ? $sql : $wpdb->prepare( $sql, $params );
 	}
 
 	private function pagination( $request ) {
@@ -511,7 +511,7 @@ class WPSF_REST_API {
 				'name'         => $name,
 				'code'         => substr( $code, 0, 40 ),
 				'description'  => sanitize_textarea_field( (string) $request->get_param( 'description' ) ),
-				'is_mandatory' => rest_sanitize_boolean( $request->get_param( 'is_mandatory' ) ) ? 1 : 0,
+				'is_mandatory' => null === $request->get_param( 'is_mandatory' ) ? 1 : ( rest_sanitize_boolean( $request->get_param( 'is_mandatory' ) ) ? 1 : 0 ),
 				'status'       => 'active',
 				'created_at'   => $now,
 				'updated_at'   => $now,
