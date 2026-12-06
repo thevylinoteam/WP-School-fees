@@ -115,6 +115,16 @@ class WPSF_Admin {
 		?>
 		<div class="wrap">
 			<h1><?php esc_html_e( 'Students & Registrations', 'wp-school-fees' ); ?></h1>
+			<?php
+			$student_notice = isset( $_GET['wpsf_student'] ) ? sanitize_key( wp_unslash( $_GET['wpsf_student'] ) ) : '';
+			if ( 'updated' === $student_notice ) {
+				echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'Student status updated successfully.', 'wp-school-fees' ) . '</p></div>';
+			} elseif ( 'duplicate' === $student_notice ) {
+				echo '<div class="notice notice-error"><p>' . esc_html__( 'That admission number is already assigned to another student.', 'wp-school-fees' ) . '</p></div>';
+			} elseif ( in_array( $student_notice, array( 'invalid', 'missing', 'error' ), true ) ) {
+				echo '<div class="notice notice-error"><p>' . esc_html__( 'The student record could not be updated.', 'wp-school-fees' ) . '</p></div>';
+			}
+			?>
 			<p><?php esc_html_e( 'New public form submissions are stored as pending registrations. Review and approve them before treating them as enrolled students.', 'wp-school-fees' ); ?></p>
 			<table class="widefat striped">
 				<thead><tr>
@@ -158,7 +168,7 @@ class WPSF_Admin {
 						</td>
 					</tr>
 				<?php endforeach; else : ?>
-					<tr><td colspan="7"><?php esc_html_e( 'No student registrations found yet.', 'wp-school-fees' ); ?></td></tr>
+					<tr><td colspan="8"><?php esc_html_e( 'No student registrations found yet.', 'wp-school-fees' ); ?></td></tr>
 				<?php endif; ?>
 				</tbody>
 			</table>
