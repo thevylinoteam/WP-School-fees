@@ -19,6 +19,8 @@ class WPSF_Capabilities {
 	public static function all() {
 		return array(
 			'wpsf_access_dashboard',
+			'wpsf_view_academics',
+			'wpsf_manage_academics',
 			'wpsf_view_students',
 			'wpsf_manage_students',
 			'wpsf_view_fees',
