@@ -552,7 +552,7 @@ class WPSF_REST_API {
 			}
 		}
 		$sql = "SELECT fs.*, fh.name AS fee_head_name, fh.code AS fee_head_code FROM {$structures} fs LEFT JOIN {$heads} fh ON fh.id = fs.fee_head_id WHERE " . implode( ' AND ', $where ) . ' ORDER BY fs.class_name ASC, fh.name ASC';
-		$rows = $wpdb->get_results( $wpdb->prepare( $sql, $params ), ARRAY_A );
+		$rows = $wpdb->get_results( $this->prepare_query( $sql, $params ), ARRAY_A );
 		return rest_ensure_response( array( 'data' => $rows ) );
 	}
 
